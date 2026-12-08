@@ -6,12 +6,15 @@
 // handle / keywords), up to 8 results each. Only public results are
 // returned; nothing private is ever searched.
 //
-// ADAPTATION: there is no keyless search API. The route scrapes public
-// Bing result pages (Bing serves full results to a normal browser user
-// agent; DuckDuckGo Lite is tried as a fallback but serves a bot
-// challenge to datacentre IPs). If both are blocked, the scan returns
-// no results rather than failing — the UI then reports no new mentions,
-// exactly as the canonical app does when a scan finds nothing.
+// ADAPTATION: there is no keyless search API. The route tries, in
+// parallel for each term, four public sources and takes the first that
+// returns results: Bing result pages, Bing RSS, Google News RSS and
+// DuckDuckGo Lite/HTML. Search engines serve bot challenges to
+// datacentre IPs (DuckDuckGo always does; Bing sometimes does), so a
+// source that answers with a challenge page counts as failed, not as
+// "no results". If every source fails for every term the route answers
+// 502 and the app shows "scan could not be reached" instead of
+// pretending there are no mentions.
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
 type SearchResult = { title: string; url: string; source: string; snippet: string };
@@ -30,8 +33,16 @@ function stripTags(s: string): string {
   return decodeEntities(s.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim());
 }
 
+function stripCdata(s: string): string {
+  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+}
+
 function hostOf(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
+}
+
+function isChallenge(html: string): boolean {
+  return /anomaly-modal|captcha|are you a robot|unusual traffic/i.test(html);
 }
 
 function cleanBingUrl(raw: string): string {
@@ -55,7 +66,8 @@ function cleanBingUrl(raw: string): string {
   }
 }
 
-function parseBing(html: string): SearchResult[] {
+function parseBing(html: string): SearchResult[] | null {
+  if (isChallenge(html)) return null;
   const out: SearchResult[] = [];
   const re = /<h2><a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a><\/h2>/g;
   let m: RegExpExecArray | null;
@@ -85,7 +97,8 @@ function cleanDdgUrl(raw: string): string {
   }
 }
 
-function parseDdg(html: string): SearchResult[] {
+function parseDdg(html: string): SearchResult[] | null {
+  if (isChallenge(html)) return null;
   const out: SearchResult[] = [];
   const linkRe = /<a[^>]*class="(?:result-link|result__a)"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
   let m: RegExpExecArray | null;
@@ -102,13 +115,60 @@ function parseDdg(html: string): SearchResult[] {
   return out;
 }
 
-async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml" },
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) return "";
-  return res.text();
+function parseRss(xml: string): SearchResult[] {
+  const out: SearchResult[] = [];
+  const itemRe = /<item>([\s\S]*?)<\/item>/g;
+  let m: RegExpExecArray | null;
+  while ((m = itemRe.exec(xml)) !== null && out.length < 8) {
+    const item = m[1];
+    const title = (item.match(/<title>([\s\S]*?)<\/title>/) || [])[1];
+    const link = (item.match(/<link>([\s\S]*?)<\/link>/) || [])[1];
+    const desc = (item.match(/<description>([\s\S]*?)<\/description>/) || [])[1];
+    const src = (item.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1];
+    if (!title || !link) continue;
+    const url = stripCdata(link).trim();
+    if (!/^https?:\/\//.test(url)) continue;
+    out.push({
+      title: stripTags(stripCdata(title)),
+      url,
+      source: src ? stripTags(stripCdata(src)) : hostOf(url),
+      snippet: desc ? stripTags(stripCdata(desc)).slice(0, 500) : "",
+    });
+  }
+  return out;
+}
+
+async function fetchText(url: string): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/rss+xml,application/xml" },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return null;
+    return res.text();
+  } catch {
+    return null;
+  }
+}
+
+async function searchTerm(term: string): Promise<{ results: SearchResult[]; failed: boolean }> {
+  const q = `"${term}"`;
+  const attempts = await Promise.allSettled([
+    (async () => { const h = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q)); return h === null ? null : parseBing(h); })(),
+    (async () => { const x = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&format=rss"); return x === null ? null : parseRss(x); })(),
+    (async () => { const x = await fetchText("https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-IN&gl=IN&ceid=IN:en"); return x === null ? null : parseRss(x); })(),
+    (async () => { const h = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q)); return h === null ? null : parseDdg(h); })(),
+  ]);
+  let anySourceOk = false;
+  for (const a of attempts) {
+    if (a.status === "fulfilled" && a.value !== null) {
+      anySourceOk = true;
+      if (a.value.length) return { results: a.value, failed: false };
+    }
+  }
+  // No source returned results. If at least one source answered cleanly,
+  // that is a genuine "no mentions"; otherwise the scan was blocked.
+  return { results: [], failed: !anySourceOk };
 }
 
 export async function POST(req: Request) {
@@ -119,31 +179,23 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ results: [] }, { status: 400 });
   }
+  const perTerm = await Promise.all(terms.map(searchTerm));
   const results: SearchResult[] = [];
   const seen = new Set<string>();
-  for (const term of terms) {
-    const q = `"${term}"`;
-    let found: SearchResult[] = [];
-    try {
-      const bing = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q));
-      if (bing) found = parseBing(bing);
-    } catch { /* fall through to DuckDuckGo */ }
-    if (!found.length) {
-      for (const base of ["https://lite.duckduckgo.com/lite/?q=", "https://html.duckduckgo.com/html/?q="]) {
-        try {
-          const html = await fetchText(base + encodeURIComponent(q));
-          if (html) {
-            found = parseDdg(html);
-            if (found.length) break;
-          }
-        } catch { /* try the next endpoint */ }
-      }
-    }
-    for (const r of found) {
+  let allFailed = terms.length > 0;
+  for (const t of perTerm) {
+    if (!t.failed) allFailed = false;
+    for (const r of t.results) {
       if (seen.has(r.url)) continue;
       seen.add(r.url);
       results.push(r);
     }
+  }
+  if (allFailed) {
+    return Response.json(
+      { error: "The public-web scan could not be reached right now. Please try again in a moment." },
+      { status: 502 },
+    );
   }
   return Response.json({ results });
 }
