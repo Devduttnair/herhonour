@@ -1,26 +1,28 @@
 import "./globals.css";
-import Nav from "../components/Nav";
+import { Cormorant_Garamond } from "next/font/google";
+
+// ADAPTATION: the canonical theme loads Cormorant Garamond 500/600/700
+// via a Google Fonts @import. next/font/google serves the exact same
+// family and weights self-hosted from the Vercel build, so headings
+// render identically even if Google Fonts is unreachable at runtime.
+const cormorant = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-cormorant",
+  display: "swap",
+});
 
 export const metadata = {
-  title: "HerHonour — Protect Her Dignity",
-  description: "Every woman is a mother, a life giver. HerHonour detects deepfake and leaked videos, removes them fast, and tracks the uploader.",
+  title: "HerHonour",
+  description:
+    "If a deepfake, morphed or leaked video of you appears anywhere, HerHonour helps you preserve evidence, get it removed fast, and pursue the uploader through the legal route.",
+  other: { "color-scheme": "light dark" },
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
-      <body>
-        <Nav />
-        <main>{children}</main>
-        <footer className="footer">
-          <div className="container">
-            <p><strong style={{ color: "#fff" }}>HerHonour</strong> — Her Honour is Her Dignity. Every woman is a mother, a life giver.</p>
-            <p>We detect deepfake and leaked videos, remove them fast, and track the uploader. Public uploader details are shown immediately; private IP, phone and email come only through a police legal request.</p>
-            <p>Free basic protection for all women. For help, go to Help &amp; Support or file a complaint at <a href="https://cybercrime.gov.in" target="_blank" rel="noreferrer">cybercrime.gov.in</a>.</p>
-            <p className="muted">Demo note: this version stores data in your browser only. No payment gateway, SMS gateway or external database is connected yet.</p>
-          </div>
-        </footer>
-      </body>
+    <html lang="en" className={cormorant.variable}>
+      <body>{children}</body>
     </html>
   );
 }

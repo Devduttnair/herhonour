@@ -4,6 +4,8 @@
 
 HerHonour is a women-protection platform for the whole world and whole India. It detects deepfake and leaked videos, removes real leaked videos fast, and tracks the uploader — public details immediately, private IP / phone / email only through a police legal request.
 
+This repo is a verbatim port of the HerHonour app built in Muse (the canonical version): the same single-page app, the same copy, colours, Cormorant Garamond headings and hero illustration, and the same 17 actions — rebuilt for Next.js so it can run on Vercel. Data is stored in the browser's localStorage; the UI and behaviour match the Muse app exactly.
+
 ## What it does
 
 - **Landing page** — mission, how it works, pricing
@@ -11,7 +13,7 @@ HerHonour is a women-protection platform for the whole world and whole India. It
 - **Dashboard** — cases, alerts, hash vault and plan at a glance
 - **Report a Leak** — evidence preservation (URL, date, time, screenshot note, hash)
 - **Hash Vault** — SHA-256 fingerprint made on the device; the original photo/video is never uploaded
-- **Monitoring alerts** — simulated public-web scan; confirm "Yes, this is me" or "No"
+- **Monitoring alerts** — on-demand public-web scan (Bing, DuckDuckGo fallback) for your name, handle and keywords; confirm "Yes, this is me" or "No"
 - **Takedown tracking** — Submitted / In Review / Removed, with proof and timeline
 - **Ready drafts** — IT Act, DMCA, Google de-indexing, cybercrime.gov.in complaint
 - **Pricing** — Free Suraksha Basic Rs 0, Creator Rs 299/mo, Star Rs 999/mo, Agency Rs 4,999/mo for 10 artists, Emergency takedown Rs 1,999 per link
