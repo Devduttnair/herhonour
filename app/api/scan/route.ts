@@ -152,7 +152,12 @@ async function fetchText(url: string): Promise<string | null> {
 }
 
 async function searchTerm(term: string): Promise<{ results: SearchResult[]; failed: boolean }> {
-  const q = `"${term}"`;
+  // A social handle is searched as its username: the leading "@" is not
+  // part of the name, and quoting "@handle" makes engines return pages
+  // about the "@" symbol itself.
+  const clean = term.replace(/^@+/, "").trim();
+  if (!clean) return { results: [], failed: false };
+  const q = `"${clean}"`;
   const attempts = await Promise.allSettled([
     (async () => { const h = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q)); return h === null ? null : parseBing(h); })(),
     (async () => { const x = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&format=rss"); return x === null ? null : parseRss(x); })(),
