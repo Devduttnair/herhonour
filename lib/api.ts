@@ -24,20 +24,15 @@ const LEGACY_PRICES: Record<string, number> = { creator: 599, star: 1999 };
 
 export type ApiResponse<T, K extends keyof T> = T[K] extends (...args: never[]) => infer R ? Awaited<R> : never;
 
-type Qualification = { followers: string; photos: string; urgent: string; socialLink: string; company: string };
 type PlanId = "free" | "shield" | "armour" | "agency";
 type Profile = {
   id: number; name: string; phone: string; pinHash: string;
   accountType: "member" | "agency" | "admin";
   plan: PlanId;
-  qualification: Qualification;
-  recommendedPlan: PlanId;
-  requestedPlan: PlanId | null;
-  planApproval: "none" | "pending" | "approved" | "rejected";
   publicName: string; handle: string; country: string; keywords: string; platforms: string;
   createdAt: string;
 };
-type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; code: string; expiresAt: string; createdAt: string; qualification: Qualification; recommendedPlan: PlanId };
+type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; code: string; expiresAt: string; createdAt: string };
 type HashRow = { id: number; profileId: number; label: string; fileName: string; fileType: string; fileSize: number; sha256: string; status: "active" | "revoked"; createdAt: string };
 type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string };
 type EvidenceRow = { id: number; caseId: number; url: string; capturedAt: string; screenshotName: string; screenshotHash: string; notes: string; createdAt: string };
@@ -66,9 +61,6 @@ function emptyDB(): DB {
 function migratePlanId(v: string): string {
   return LEGACY_PLANS[v] ?? v;
 }
-function defaultQualification(): Qualification {
-  return { followers: "under-1k", photos: "1", urgent: "no", socialLink: "", company: "" };
-}
 function loadDB(): DB {
   if (typeof window === "undefined") return emptyDB();
   try {
@@ -82,10 +74,6 @@ function loadDB(): DB {
         for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
           if (typeof prof.plan === "string" && LEGACY_PLANS[prof.plan]) { prof.plan = LEGACY_PLANS[prof.plan]; changed = true; }
           if (prof.accountType === "creator") { prof.accountType = "member"; changed = true; }
-          if (!prof.qualification) { prof.qualification = defaultQualification(); changed = true; }
-          if (!prof.recommendedPlan) { prof.recommendedPlan = prof.plan === "free" ? "free" : (prof.plan as string); changed = true; }
-          if (!("requestedPlan" in prof)) { prof.requestedPlan = null; changed = true; }
-          if (!prof.planApproval) { prof.planApproval = (prof.plan as string) === "free" ? "none" : "approved"; changed = true; }
         }
         for (const sub of parsed.subscriptions as unknown as Record<string, unknown>[]) {
           if (typeof sub.plan === "string" && LEGACY_PLANS[sub.plan]) {
@@ -126,10 +114,6 @@ async function sha(text: string): Promise<string> {
 function toProfile(p: Profile) {
   return {
     id: p.id, name: p.name, phone: p.phone, accountType: p.accountType, plan: p.plan,
-    qualification: p.qualification ?? defaultQualification(),
-    recommendedPlan: p.recommendedPlan ?? "free",
-    requestedPlan: p.requestedPlan ?? null,
-    planApproval: p.planApproval ?? "none",
     publicName: p.publicName, handle: p.handle, country: p.country, keywords: p.keywords,
     platforms: p.platforms, createdAt: p.createdAt,
   };
@@ -164,7 +148,7 @@ function needStr(value: string, min: number, max: number, label: string): string
 }
 
 export const api = {
-  async requestOtp(args: { name: string; phone: string; pin: string; accountType: "member" | "agency"; followers: string; photos: string; urgent: string; socialLink: string; company: string; recommendedPlan: PlanId }) {
+  async requestOtp(args: { name: string; phone: string; pin: string; accountType: "member" | "agency" }) {
     const db = loadDB();
     const name = needStr(args.name, 2, 80, "Name");
     const phone = needStr(args.phone, 7, 20, "Phone number");
@@ -173,18 +157,9 @@ export const api = {
       throw new Error("This phone number already has an account. Please log in.");
     }
     const code = String(Math.floor(100000 + Math.random() * 900000));
-    const qualification: Qualification = {
-      followers: (args.followers ?? "under-1k").slice(0, 20),
-      photos: (args.photos ?? "1").slice(0, 10),
-      urgent: (args.urgent ?? "no").slice(0, 10),
-      socialLink: (args.socialLink ?? "").trim().slice(0, 300),
-      company: (args.company ?? "").trim().slice(0, 200),
-    };
-    const recommendedPlan: PlanId = args.accountType === "agency" ? "agency" : (args.recommendedPlan ?? "free");
     db.otpRequests.push({
       id: nextId(db, "otp"), name, phone, pinHash: await sha(pin), accountType: args.accountType,
       code, expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), createdAt: nowISO(),
-      qualification, recommendedPlan,
     });
     saveDB(db);
     return { code, phone };
@@ -200,17 +175,12 @@ export const api = {
     if (new Date(req.expiresAt).getTime() < Date.now()) throw new Error("That code has expired. Please request a new one.");
     const isFirst = db.profiles.length === 0;
     const accountType = isFirst ? "admin" as const : req.accountType;
-    // Nobody picks a paid plan themselves. Everyone starts on Suraksha Basic.
-    // A recommended Shield / Armour / Agency Armour plan waits for admin approval.
-    const recommendedPlan: PlanId = req.recommendedPlan ?? "free";
-    const needsApproval = recommendedPlan !== "free";
+    // Everyone starts on Suraksha Basic. Any plan can be chosen directly
+    // from Pricing afterwards — no questions, no approval.
     const plan: PlanId = "free";
     const p: Profile = {
       id: nextId(db, "profile"), name: req.name, phone: req.phone, pinHash: req.pinHash,
       accountType, plan,
-      qualification: req.qualification ?? defaultQualification(),
-      recommendedPlan, requestedPlan: needsApproval ? recommendedPlan : null,
-      planApproval: needsApproval ? "pending" : "none",
       publicName: req.name, handle: "", country: "India", keywords: "",
       platforms: "Google,Instagram,X,Telegram,Reddit", createdAt: nowISO(),
     };
@@ -248,12 +218,8 @@ export const api = {
     const subRows = db.subscriptions.filter((s) => s.profileId === me.id).sort((a, b) => b.id - a.id);
     const artistRows = db.artists.filter((a) => a.agencyProfileId === me.id).sort((a, b) => b.id - a.id);
     const ticketRows = (isAdmin ? [...db.tickets] : db.tickets.filter((t) => t.profileId === me.id)).sort((a, b) => b.id - a.id);
-    const pendingApprovals = isAdmin
-      ? db.profiles.filter((x) => x.planApproval === "pending" && x.requestedPlan).map((x) => ({ id: x.id, name: x.name, phone: x.phone, requestedPlan: x.requestedPlan as PlanId, recommendedPlan: x.recommendedPlan, qualification: x.qualification ?? defaultQualification() }))
-      : [];
     return {
       profile: toProfile(me),
-      pendingApprovals,
       hashes: hashRows.map((h) => ({ id: h.id, label: h.label, fileName: h.fileName, fileType: h.fileType, fileSize: h.fileSize, sha256: h.sha256, status: h.status, createdAt: h.createdAt })),
       cases: caseRows.map((c) => ({ id: c.id, profileId: c.profileId, artistId: c.artistId, ownerName: nameOf(c.profileId), url: c.url, platform: c.platform, contentType: c.contentType, description: c.description, uploaderName: c.uploaderName, uploaderProfileUrl: c.uploaderProfileUrl, status: c.status, priority: c.priority, emergency: c.emergency === 1, proofNote: c.proofNote, legalStatus: c.legalStatus, createdAt: c.createdAt, updatedAt: c.updatedAt })),
       evidence: evRows.map((e) => ({ id: e.id, caseId: e.caseId, url: e.url, capturedAt: e.capturedAt, screenshotName: e.screenshotName, screenshotHash: e.screenshotHash, notes: e.notes, createdAt: e.createdAt })),
@@ -452,7 +418,7 @@ export const api = {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
     if (args.plan === "free") {
-      me.plan = "free"; me.requestedPlan = null; me.planApproval = "none"; me.recommendedPlan = "free";
+      me.plan = "free";
       db.subscriptions.push({
         id: nextId(db, "sub"), profileId: me.id, plan: "free", amount: 0,
         status: "active", note: "Suraksha Basic selected", createdAt: nowISO(),
@@ -464,34 +430,14 @@ export const api = {
     db.subscriptions.push({
       id: nextId(db, "sub"), profileId: me.id, plan: args.plan, amount,
       status: "pending_payment",
-      note: args.plan === "emergency" ? "Emergency takedown, per link" : "Monthly plan requested — waiting for HerHonour team approval", createdAt: nowISO(),
+      note: args.plan === "emergency" ? "Emergency takedown, per link" : "Monthly plan selected", createdAt: nowISO(),
     });
     if (args.plan !== "emergency") {
-      // Paid plans are requests, not self-selection: the team approves them.
-      me.requestedPlan = args.plan as PlanId;
-      me.recommendedPlan = args.plan as PlanId;
-      me.planApproval = "pending";
+      // Direct selection: the chosen plan is active at once.
+      me.plan = args.plan as PlanId;
     }
     saveDB(db);
-    return { ok: true, pendingApproval: args.plan !== "emergency" };
-  },
-
-  async approvePlan(args: { sessionToken: string; profileId: number; approve: boolean }) {
-    const db = loadDB();
-    const me = await requireProfile(db, args.sessionToken);
-    if (me.accountType !== "admin") throw new Error("Only the HerHonour team can approve plans.");
-    const target = db.profiles.find((x) => x.id === args.profileId);
-    if (!target) throw new Error("Member not found.");
-    if (target.planApproval !== "pending" || !target.requestedPlan) throw new Error("No plan request is waiting for this member.");
-    if (args.approve) {
-      target.plan = target.requestedPlan;
-      target.planApproval = "approved";
-    } else {
-      target.planApproval = "rejected";
-      target.requestedPlan = null;
-    }
-    saveDB(db);
-    return { ok: true, plan: target.plan };
+    return { ok: true };
   },
 
   async addArtist(args: { sessionToken: string; name: string; handle: string; phone: string }) {

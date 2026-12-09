@@ -39,12 +39,85 @@ const PLANS = [
   { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "20 photos / videos protected", "Daily 24x7 scan", "Unlimited takedown", "Priority support", "Legal help"] },
   { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["Everything in Armour", "Protect up to 10 artists in one roster", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
 ] as const;
-function recommendPlan(followers: string, photos: string, urgent: string): "free" | "shield" | "armour" {
-  if (urgent === "yes" || followers === "100k+" || followers === "10k-100k" || photos === "20+" || photos === "6-20") return "armour";
-  if (followers === "1k-10k" || photos === "2-5") return "shield";
-  return "free";
+
+// Optional plan helper — only shown when the user taps "Help me choose a plan".
+// It asks a few questions and SUGGESTS Shield or Armour with a reason.
+// The suggestion is only a suggestion: the user still picks any plan
+// directly, with no questions forced and no approval needed.
+type HelperPlan = "shield" | "armour" | "agency";
+function suggestPlan(a: { photos: string; followers: string; role: string; activity: string; urgent: string }): { plan: HelperPlan; name: string; price: string; reasons: string[] } {
+  if (a.role === "agency") return { plan: "agency", name: "Agency Armour", price: "₹9,999/month", reasons: ["you protect artists for an agency"] };
+  const reasons: string[] = [];
+  let armourScore = 0;
+  if (a.followers === "10k-100k" || a.followers === "100k+") { armourScore += 2; reasons.push("you have 10,000+ followers"); }
+  else if (a.followers === "1k-10k") reasons.push("you have 1,000+ followers");
+  if (a.photos === "6-20") { armourScore += 2; reasons.push("you have 6 to 20 photos to protect"); }
+  else if (a.photos === "20+") { armourScore += 2; reasons.push("you have more than 20 photos to protect"); }
+  else if (a.photos === "2-5") reasons.push("you have a few photos to protect");
+  if (a.urgent === "yes") { armourScore += 2; reasons.push("you need urgent 24x7 protection"); }
+  if (a.role === "actress") { armourScore += 1; reasons.push("you are a public figure"); }
+  if (a.role === "creator") reasons.push("you are a creator");
+  if (a.activity === "daily" || a.activity === "many") { armourScore += 1; reasons.push("you are very active on social media"); }
+  if (armourScore >= 3) return { plan: "armour", name: "Armour", price: "₹1,999/month", reasons };
+  return { plan: "shield", name: "Shield", price: "₹599/month", reasons };
 }
 
+function PlanHelper({ onTake, busy }: { onTake?: (plan: HelperPlan) => void; busy?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [photos, setPhotos] = useState("1");
+  const [followers, setFollowers] = useState("under-1k");
+  const [role, setRole] = useState("woman");
+  const [activity, setActivity] = useState("rarely");
+  const [urgent, setUrgent] = useState("no");
+  const suggestion = suggestPlan({ photos, followers, role, activity, urgent });
+  const reasonText = suggestion.reasons.length > 0 ? `because ${suggestion.reasons.join(" and ")}` : "for good everyday protection";
+  return (
+    <div className="mt-3">
+      <button type="button" className={btnGhost} onClick={() => setOpen(!open)}>{open ? "Hide the plan helper" : "Help me choose a plan — which plan is best for me?"}</button>
+      {open && (
+        <div className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface2)] p-4">
+          <h2 className="font-bold">A few quick questions — we suggest a plan for you</h2>
+          <p className="mt-1 text-sm text-[var(--dim)]">Optional. The suggestion is only a suggestion — you can still take any plan directly.</p>
+          <div className="mt-3 space-y-3">
+            <div><label className={labelCls} htmlFor="h-photos">How many photos / videos do you want to protect?</label>
+              <select id="h-photos" className={inputCls} value={photos} onChange={(e) => setPhotos(e.target.value)}>
+                <option value="1">1</option><option value="2-5">2 to 5</option><option value="6-20">6 to 20</option><option value="20+">More than 20</option>
+              </select></div>
+            <div><label className={labelCls} htmlFor="h-followers">How many followers do you have?</label>
+              <select id="h-followers" className={inputCls} value={followers} onChange={(e) => setFollowers(e.target.value)}>
+                <option value="under-1k">Under 1,000</option><option value="1k-10k">1,000 to 10,000</option><option value="10k-100k">10,000 to 100,000</option><option value="100k+">Over 100,000</option>
+              </select></div>
+            <div><label className={labelCls} htmlFor="h-role">Are you an actor / creator?</label>
+              <select id="h-role" className={inputCls} value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="woman">A woman (personal use)</option><option value="creator">Creator / influencer</option><option value="actress">Actress / public figure</option><option value="agency">Agency</option>
+              </select></div>
+            <div><label className={labelCls} htmlFor="h-activity">How active are you on social media?</label>
+              <select id="h-activity" className={inputCls} value={activity} onChange={(e) => setActivity(e.target.value)}>
+                <option value="rarely">Rarely</option><option value="weekly">A few times a week</option><option value="daily">Daily</option><option value="many">Many times a day</option>
+              </select></div>
+            <div><label className={labelCls} htmlFor="h-urgent">Do you need urgent 24x7 protection?</label>
+              <select id="h-urgent" className={inputCls} value={urgent} onChange={(e) => setUrgent(e.target.value)}>
+                <option value="no">No, normal protection is fine</option><option value="yes">Yes, I need urgent 24x7 protection</option>
+              </select></div>
+          </div>
+          <div className="mt-4 rounded-2xl bg-[var(--accent)] p-4 text-[var(--on-accent)]">
+            <p className="font-bold">{`We suggest ${suggestion.name} — ${suggestion.price}`}</p>
+            <p className="mt-1 text-sm opacity-90">{`We suggest ${suggestion.name} ${reasonText}. This is only our suggestion — take any plan you want, no approval needed.`}</p>
+          </div>
+          {onTake ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={btnPrimary} disabled={busy} onClick={() => onTake(suggestion.plan)}>{`Take ${suggestion.name}`}</button>
+              {suggestion.plan !== "shield" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("shield")}>Take Shield</button>}
+              {suggestion.plan !== "armour" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("armour")}>Take Armour</button>}
+            </div>
+          ) : (
+            <p className="mt-3 text-sm font-semibold">Sign up free first, then choose this plan directly from Pricing — no approval needed.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 const sessionToken = () => (typeof window === "undefined" ? "" : localStorage.getItem("herhonour-token") ?? "");
 const inputCls = "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-base outline-none focus:border-[var(--accent2)]";
 const labelCls = "block text-sm font-semibold mb-1.5";
@@ -287,15 +360,9 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [pin, setPin] = useState("");
   const [accountType, setAccountType] = useState<"member" | "agency">("member");
-  const [followers, setFollowers] = useState("under-1k");
-  const [photos, setPhotos] = useState("1");
-  const [urgent, setUrgent] = useState("no");
-  const [socialLink, setSocialLink] = useState("");
-  const [company, setCompany] = useState("");
-  const recommended = accountType === "agency" ? "agency" as const : recommendPlan(followers, photos, urgent);
   const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [error, setError] = useState("");
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType, followers, photos, urgent, socialLink, company, recommendedPlan: recommended }), onSuccess: (r) => { setSentCode(r.code); setError(""); }, onError: fail });
+  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType }), onSuccess: (r) => { setSentCode(r.code); setError(""); }, onError: fail });
   const verify = useMutation({ mutationFn: () => api.verifyOtp({ phone, code }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const login = useMutation({ mutationFn: () => api.login({ phone, pin }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const submit = (e: FormEvent) => {
@@ -325,32 +392,8 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
               <option value="member">A woman — free Suraksha Basic</option>
               <option value="agency">Agency (up to 10 artists)</option>
             </select>
-            <p className="mt-1 text-sm text-[var(--dim)]">You do not pick a paid plan yourself. Answer 3 short questions below and HerHonour recommends Shield or Armour for you. The HerHonour team checks and approves it.</p></div>
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface2)] p-4">
-            <h2 className="font-bold">3 quick questions — we recommend your plan</h2>
-            <div className="mt-3 space-y-3">
-              <div><label className={labelCls} htmlFor="q-followers">1. How many followers do you have?</label>
-                <select id="q-followers" className={inputCls} value={followers} onChange={(e) => setFollowers(e.target.value)}>
-                  <option value="under-1k">Under 1,000</option><option value="1k-10k">1,000 to 10,000</option><option value="10k-100k">10,000 to 100,000</option><option value="100k+">Over 100,000</option>
-                </select></div>
-              <div><label className={labelCls} htmlFor="q-photos">2. How many photos / videos do you want protected?</label>
-                <select id="q-photos" className={inputCls} value={photos} onChange={(e) => setPhotos(e.target.value)}>
-                  <option value="1">1</option><option value="2-5">2 to 5</option><option value="6-20">6 to 20</option><option value="20+">More than 20</option>
-                </select></div>
-              <div><label className={labelCls} htmlFor="q-urgent">3. Do you need urgent 24x7 protection?</label>
-                <select id="q-urgent" className={inputCls} value={urgent} onChange={(e) => setUrgent(e.target.value)}>
-                  <option value="no">No, normal protection is fine</option><option value="yes">Yes, I need urgent 24x7 protection</option>
-                </select></div>
-              <div><label className={labelCls} htmlFor="q-social">Your Instagram or YouTube link (for Armour check)</label>
-                <input id="q-social" className={inputCls} value={socialLink} onChange={(e) => setSocialLink(e.target.value)} placeholder="https://instagram.com/yourhandle" /></div>
-              {accountType === "agency" && <div><label className={labelCls} htmlFor="q-company">Company details (for Agency check)</label>
-                <input id="q-company" className={inputCls} value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Agency name, city" /></div>}
-            </div>
-            <div className="mt-4 rounded-2xl bg-[var(--accent)] p-4 text-[var(--on-accent)]">
-              <p className="font-bold">{recommended === "agency" ? "We recommend Agency Armour — ₹9,999/month for 10 artists" : recommended === "armour" ? "We recommend Armour — ₹1,999/month, Most Protected" : recommended === "shield" ? "We recommend Shield — ₹599/month, Good protection" : "We recommend Suraksha Basic — Free for every woman"}</p>
-              <p className="mt-1 text-sm opacity-90">{recommended === "free" ? "Start free. You can request Shield or Armour later from Pricing." : "The HerHonour team will check your link and approve your plan. Until then your account shows Waiting for approval."}</p>
-            </div>
-          </div>
+            <p className="mt-1 text-sm text-[var(--dim)]">Choose any plan you want later from Pricing — Shield, Armour or Agency Armour. No questions, no approval needed.</p></div>
+          <PlanHelper />
         </>)}
         <div><label className={labelCls} htmlFor="auth-phone">Phone number</label><input id="auth-phone" {...FIELDS.requestOtp.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+91 …" /></div>
         {!(mode === "signup" && sentCode) && <div><label className={labelCls} htmlFor="auth-pin">{mode === "signup" ? "Create a PIN (4 or more digits)" : "Your PIN"}</label><input id="auth-pin" {...FIELDS.requestOtp.pin} className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} /></div>}
@@ -384,9 +427,6 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
       <div>
         <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
-        {data.profile.planApproval === "pending" && data.profile.requestedPlan && <p className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Waiting for approval: {planLabel(data.profile.requestedPlan)} — the HerHonour team is checking your details and will approve your plan. You are on Suraksha Basic until then.</p>}
-        {data.profile.planApproval === "rejected" && <p className="mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900">Your plan request was not approved. Please contact the HerHonour team from Help &amp; Legal, or stay on Suraksha Basic.</p>}
-        {data.profile.recommendedPlan && data.profile.recommendedPlan !== "free" && data.profile.plan === "free" && data.profile.planApproval !== "pending" && <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold">Recommended for you: {planLabel(data.profile.recommendedPlan)} — request it from Pricing.</p>}
         <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">Your account, cases and hashes are stored only in this browser for now. They are not shared with the HerHonour team yet, and they will be lost if this browser's data is cleared. A shared account is coming — see Pricing for what is live today.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -767,28 +807,27 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
 function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
   const choose = useMutation({
     mutationFn: (plan: "free" | "shield" | "armour" | "agency" | "emergency") => api.choosePlan({ sessionToken: sessionToken(), plan }),
-    onSuccess: (_r, plan) => { refresh(); say(plan === "free" ? "Suraksha Basic is active. Free, forever." : plan === "emergency" ? "Emergency takedown recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you." : "Request sent. Waiting for HerHonour team approval — your plan will be activated after approval. There is no online payment yet — the team confirms payment manually and will contact you."); },
+    onSuccess: (_r, plan) => { refresh(); say(plan === "free" ? "Suraksha Basic is active. Free, forever." : plan === "emergency" ? "Emergency takedown recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you." : `${planLabel(plan)} selected. There is no online payment yet — the HerHonour team confirms payment manually and will contact you.`); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
   return (
     <div className="space-y-6">
       <div><h1 className="font-display text-4xl font-bold">Pricing & subscription</h1><p className="mt-1 text-[var(--dim)]">{`You are on the ${planLabel(data.profile.plan)} plan. Paid plans are recorded here. There is no online payment yet — the HerHonour team confirms payment manually and will contact you to complete it.`}</p>
       <p className="mt-3 max-w-3xl rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">{FREE_SCAN_RULE}</p>
-      {data.profile.planApproval === "pending" && data.profile.requestedPlan && <p className="mt-3 max-w-3xl rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Waiting for approval: {planLabel(data.profile.requestedPlan)} — the HerHonour team is checking your details and will approve your plan.</p>}</div>
+      <PlanHelper onTake={(plan) => choose.mutate(plan)} busy={choose.isPending} />
+</div>
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         {PLANS.map((p) => {
           const isCurrent = data.profile.plan === p.id;
-          const isPending = data.profile.planApproval === "pending" && data.profile.requestedPlan === p.id;
           return (
           <section key={p.id} className={`${cardCls} ${p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""} ${isCurrent ? "outline-2 outline-[var(--gold)]" : ""}`}>
             {p.badge && <span className="mb-2 inline-block rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{p.id === "armour" ? "Most Popular — Most Protected" : p.badge}</span>}
             <h2 className="text-lg font-bold">{p.name}</h2><p className="text-sm text-[var(--dim)]">{p.tag}</p>
             <p className="mt-3 text-3xl font-extrabold">₹{p.price.toLocaleString("en-IN")}<span className="text-base font-semibold text-[var(--dim)]">{p.price ? " /month" : " forever"}</span></p>
             <ul className="mt-4 space-y-2 text-sm">{p.features.map((f) => <li key={f} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent2)]" />{f}</li>)}</ul>
-            <button type="button" className={`${isCurrent ? btnGhost : btnPrimary} mt-5 w-full`} disabled={isCurrent || isPending || choose.isPending} onClick={() => choose.mutate(p.id)}>
-              {isCurrent ? "Current plan" : isPending ? "Waiting for approval" : p.id === "free" ? "Choose Suraksha Basic" : `Request ${p.name}`}
+            <button type="button" className={`${isCurrent ? btnGhost : btnPrimary} mt-5 w-full`} disabled={isCurrent || choose.isPending} onClick={() => choose.mutate(p.id)}>
+              {isCurrent ? "Current plan" : p.id === "free" ? "Choose Suraksha Basic" : `Choose ${p.name}`}
             </button>
-            {isPending && <p className="mt-2 text-center text-sm font-semibold text-amber-900">Waiting for HerHonour team approval.</p>}
           </section>
           );
         })}
@@ -828,11 +867,6 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
     onSuccess: () => { refresh(); say("Artist removed from the roster."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
-  const approve = useMutation({
-    mutationFn: (v: { profileId: number; approve: boolean }) => api.approvePlan({ sessionToken: sessionToken(), ...v }),
-    onSuccess: (_r, v) => { refresh(); say(v.approve ? "Plan approved. The member is now on the requested plan." : "Plan request rejected."); },
-    onError: (e) => say(e instanceof Error ? e.message : String(e)),
-  });
   if (isAdmin) {
     return (
       <div className="space-y-5">
@@ -849,24 +883,6 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
               <strong>Case #{c.id}</strong><Chip>{statusLabel(c.status)}</Chip>{c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
               <span className="min-w-0 flex-1 break-all text-sm text-[var(--dim)]">{`${c.ownerName} · ${c.platform} · ${c.url}`}</span>
             </button>))}</div>}
-        </section>
-        <section className={cardCls}>
-          <h2 className="font-display text-3xl font-bold">Plan approvals — waiting for you</h2>
-          <p className="mt-1 text-sm text-[var(--dim)]">Members who requested Shield, Armour or Agency Armour. Check their Instagram / YouTube link or company details, then approve. Until you approve, they stay on Suraksha Basic and see Waiting for approval.</p>
-          {(data.pendingApprovals ?? []).length === 0
-            ? <p className="mt-3 text-[var(--dim)]">No plan requests waiting for approval.</p>
-            : <div className="mt-4 space-y-3">{(data.pendingApprovals ?? []).map((pa) => (
-              <article key={pa.id} className="rounded-2xl border border-[var(--border)] px-4 py-3">
-                <p className="font-bold">{pa.name} · {pa.phone}</p>
-                <p className="mt-1 text-sm text-[var(--dim)]">{`Requested: ${planLabel(pa.requestedPlan)} · Followers: ${pa.qualification.followers} · Photos/videos: ${pa.qualification.photos} · Urgent 24x7: ${pa.qualification.urgent}`}</p>
-                {pa.qualification.socialLink && <a href={pa.qualification.socialLink} target="_blank" rel="noreferrer" className="break-all text-sm font-semibold text-[var(--accent2)] underline">{pa.qualification.socialLink}</a>}
-                {pa.qualification.company && <p className="text-sm text-[var(--dim)]">Company: {pa.qualification.company}</p>}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" className={btnPrimary} onClick={() => approve.mutate({ profileId: pa.id, approve: true })}><Check size={16} /> Approve {planLabel(pa.requestedPlan)}</button>
-                  <button type="button" className={btnGhost} onClick={() => approve.mutate({ profileId: pa.id, approve: false })}>Reject</button>
-                </div>
-              </article>))}
-            </div>}
         </section>
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Support tickets</h2>
@@ -890,7 +906,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
           <div><label className={labelCls} htmlFor="art-phone">Phone</label><input id="art-phone" {...FIELDS.addArtist.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></div>
         </div>
         <button type="button" className={`${btnPrimary} mt-4`} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()}><Users size={18} /> Add artist</button>
-        {data.profile.plan !== "agency" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: request the Agency Armour plan in Pricing to cover the full roster.</p>}
+        {data.profile.plan !== "agency" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: choose the Agency Armour plan in Pricing to cover the full roster.</p>}
       </section>
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Your roster</h2>
