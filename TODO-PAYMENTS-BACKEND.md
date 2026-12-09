@@ -28,7 +28,7 @@ No keys are in this repo and none should ever be committed.
 4. Code to add (integration points already prepared):
    - New server route `app/api/payments/create-order/route.ts` that creates a
      Razorpay order with the plan amount from `lib/api.ts` PLANS
-     (Creator ₹299, Star ₹999, Agency ₹4999, Emergency ₹1999).
+     (Shield ₹599, Armour ₹1999, Agency Armour ₹9999, Emergency ₹1999).
    - New server route `app/api/payments/verify/route.ts` that verifies the
      Razorpay signature with the secret and only then marks the
      subscription `active` in the database (see item 2).

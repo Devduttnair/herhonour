@@ -16,7 +16,7 @@ This repo is a verbatim port of the HerHonour app built in Muse (the canonical v
 - **Monitoring alerts** — on-demand public-web scan (Bing, DuckDuckGo fallback) for your name, handle and keywords; confirm "Yes, this is me" or "No"
 - **Takedown tracking** — Submitted / In Review / Removed, with proof and timeline
 - **Ready drafts** — IT Act, DMCA, Google de-indexing, cybercrime.gov.in complaint
-- **Pricing** — Free Suraksha Basic Rs 0, Creator Rs 299/mo, Star Rs 999/mo, Agency Rs 4,999/mo for 10 artists, Emergency takedown Rs 1,999 per link
+- **Pricing** — Free Suraksha Basic Rs 0, Shield Rs 599/mo, Armour Rs 1,999/mo, Agency Armour Rs 9,999/mo for 10 artists, Emergency takedown Rs 1,999 per link
 - **Agency roster, Admin dashboard, Help / legal support tickets**
 
 ## Storage

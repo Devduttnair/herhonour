@@ -32,12 +32,18 @@ type CaseRow = State["cases"][number];
 type View = "home" | "dashboard" | "report" | "vault" | "alerts" | "cases" | "pricing" | "team" | "admin" | "agency" | "help" | "auth";
 
 const PLATFORMS = ["Google", "Instagram", "X", "Telegram", "Reddit", "YouTube", "Facebook", "Adult site", "Other website"];
+export const FREE_SCAN_RULE = "First scan is FREE for every woman — one full scan, one time. After that, Suraksha Basic gives 1 scan per month and 1 photo, with manual help. Daily scan, more photos, instant alerts and auto takedown need Shield or Armour.";
 const PLANS = [
-  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", features: ["Report leaked or morphed links", "Hash registration for your originals", "Evidence preservation", "Takedown tracking: Submitted to Removed", "Cybercrime complaint draft"] },
-  { id: "creator", name: "Creator", price: 299, tag: "For influencers and creators", features: ["Everything in Suraksha Basic", "Monitoring for your name and handle", "Detection alerts with Yes / No confirmation", "IT Act and DMCA takedown drafts", "Google de-indexing draft"] },
-  { id: "star", name: "Star", price: 999, tag: "For actresses and public figures", features: ["Everything in Creator", "Priority, high-urgency cases", "Uploader public-details tracking", "Legal-request tracking for private details", "Faster review queue"] },
-  { id: "agency", name: "Agency", price: 4999, tag: "For agencies, up to 10 artists", features: ["Everything in Star", "Protect up to 10 artists in one roster", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
+  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 photo / video protected", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
+  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "5 photos / videos protected", "Weekly scan", "Instant alert", "5 takedowns per month"] },
+  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "20 photos / videos protected", "Daily 24x7 scan", "Unlimited takedown", "Priority support", "Legal help"] },
+  { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["Everything in Armour", "Protect up to 10 artists in one roster", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
 ] as const;
+function recommendPlan(followers: string, photos: string, urgent: string): "free" | "shield" | "armour" {
+  if (urgent === "yes" || followers === "100k+" || followers === "10k-100k" || photos === "20+" || photos === "6-20") return "armour";
+  if (followers === "1k-10k" || photos === "2-5") return "shield";
+  return "free";
+}
 
 const sessionToken = () => (typeof window === "undefined" ? "" : localStorage.getItem("herhonour-token") ?? "");
 const inputCls = "w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-base outline-none focus:border-[var(--accent2)]";
@@ -54,7 +60,7 @@ function statusLabel(s: string) {
   return ({ submitted: "Submitted", in_review: "In Review", removed: "Removed", rejected: "Rejected", pending: "Pending", confirmed: "Confirmed", dismissed: "Dismissed", active: "Active", revoked: "Revoked", pending_payment: "Payment pending", cancelled: "Cancelled", open: "Open", answered: "Answered", closed: "Closed", none: "Not started", requested: "Requested", filed: "Filed with police", received: "Received" } as Record<string, string>)[s] ?? s;
 }
 function planLabel(p: string) {
-  return ({ free: "Suraksha Basic", creator: "Creator", star: "Star", agency: "Agency", emergency: "Emergency" } as Record<string, string>)[p] ?? p;
+  return ({ free: "Suraksha Basic", shield: "Shield", armour: "Armour", agency: "Agency Armour", emergency: "Emergency" } as Record<string, string>)[p] ?? p;
 }
 function contentTypeLabel(s: string) {
   return ({ deepfake: "Deepfake", leaked: "Real leaked", morphed: "Morphed", impersonation: "Impersonation", other: "Other misuse" } as Record<string, string>)[s] ?? s;
@@ -203,7 +209,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
       </div>
       <section className="mx-auto grid max-w-6xl items-center gap-8 px-4 pb-10 pt-4 md:grid-cols-2">
         <div>
-          <p className="font-semibold text-[var(--accent2)]">For actresses, influencers, creators — and every woman, everywhere.</p>
+          <p className="font-semibold text-[var(--accent2)]">For actresses, influencers — and every woman, everywhere.</p>
           <h1 className="font-display mt-3 text-5xl font-bold leading-[1.05] md:text-6xl">Every woman is a mother, a life giver. We protect her dignity.</h1>
           <p className="mt-5 text-lg leading-relaxed text-[var(--dim)]">If a deepfake, morphed or leaked video of you appears anywhere, HerHonour helps you preserve evidence, get it removed fast, and pursue the uploader through the legal route.</p>
           <div className="mt-7 flex flex-wrap gap-3">
@@ -236,10 +242,15 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
           <div className={cardCls}><h3 className="flex items-center gap-2 text-lg font-bold"><Globe2 size={20} /> Public details, immediately</h3><p className="mt-2 leading-relaxed text-[var(--dim)]">The uploader's public username, profile link and platform are recorded in your case from day one, with preserved evidence: URL, date, time and screenshot record.</p></div>
           <div className={cardCls}><h3 className="flex items-center gap-2 text-lg font-bold"><Scale size={20} /> Private details, through police</h3><p className="mt-2 leading-relaxed text-[var(--dim)]">IP address, phone and email can only be obtained by police through a legal request to the platform. HerHonour prepares that request and tracks it in your case, so nothing is lost.</p></div>
         </div>
+        <div className="mt-10 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
+          <h3 className="text-xl font-bold">Free scan — how it works</h3>
+          <p className="mt-2 leading-relaxed text-[var(--dim)]">{FREE_SCAN_RULE}</p>
+        </div>
         <h2 className="font-display mt-12 text-4xl font-bold">Simple, honest pricing</h2>
         <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           {PLANS.map((p) => (
-            <div key={p.id} className={cardCls}>
+            <div key={p.id} className={`${cardCls} ${p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""}`}>
+              {p.badge && <span className="mb-2 inline-block rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{p.id === "armour" ? "Most Popular — Most Protected" : p.badge}</span>}
               <h3 className="text-lg font-bold">{p.name}</h3><p className="text-sm text-[var(--dim)]">{p.tag}</p>
               <p className="mt-3 text-3xl font-extrabold">₹{p.price.toLocaleString("en-IN")}<span className="text-base font-semibold text-[var(--dim)]">{p.price ? " /month" : " forever"}</span></p>
               <ul className="mt-4 space-y-2 text-sm">{p.features.map((f) => <li key={f} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent2)]" />{f}</li>)}</ul>
@@ -257,7 +268,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
             ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored in the registry, so re-uploads can be recognised and blocked. Your original never leaves your phone and is never shown to anyone."],
             ["How fast must platforms remove morphed or intimate content in India?", "Under Rule 3(2)(b) of the IT Rules, 2021, when the woman depicted complains, the platform must remove or disable access within 24 hours. HerHonour's takedown draft cites this rule for you."],
             ["Can you give me the uploader's phone number or IP address?", "No one can legally hand that over directly. Police can obtain IP, phone and email from the platform through a legal request. We record the public details immediately, prepare the legal request, and track it with your cybercrime complaint."],
-            ["I am not a creator. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Creators, stars and agencies get monitoring and priority on paid plans."],
+            ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield, Armour and Agency Armour members get monitoring and priority on paid plans."],
           ].map(([q, a]) => (
             <details key={q} className={`${cardCls} py-4`}><summary className="cursor-pointer font-bold">{q}</summary><p className="mt-2 leading-relaxed text-[var(--dim)]">{a}</p></details>
           ))}
@@ -275,10 +286,16 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
 function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBack: () => void }) {
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [pin, setPin] = useState("");
-  const [accountType, setAccountType] = useState<"member" | "creator" | "agency">("member");
+  const [accountType, setAccountType] = useState<"member" | "agency">("member");
+  const [followers, setFollowers] = useState("under-1k");
+  const [photos, setPhotos] = useState("1");
+  const [urgent, setUrgent] = useState("no");
+  const [socialLink, setSocialLink] = useState("");
+  const [company, setCompany] = useState("");
+  const recommended = accountType === "agency" ? "agency" as const : recommendPlan(followers, photos, urgent);
   const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [error, setError] = useState("");
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType }), onSuccess: (r) => { setSentCode(r.code); setError(""); }, onError: fail });
+  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType, followers, photos, urgent, socialLink, company, recommendedPlan: recommended }), onSuccess: (r) => { setSentCode(r.code); setError(""); }, onError: fail });
   const verify = useMutation({ mutationFn: () => api.verifyOtp({ phone, code }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const login = useMutation({ mutationFn: () => api.login({ phone, pin }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const submit = (e: FormEvent) => {
@@ -306,9 +323,34 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
           <div><label className={labelCls} htmlFor="auth-type">I am joining as</label>
             <select id="auth-type" className={inputCls} value={accountType} onChange={(e) => setAccountType(e.target.value as typeof accountType)}>
               <option value="member">A woman — free Suraksha Basic</option>
-              <option value="creator">Actress / influencer / creator</option>
               <option value="agency">Agency (up to 10 artists)</option>
-                          </select></div>
+            </select>
+            <p className="mt-1 text-sm text-[var(--dim)]">You do not pick a paid plan yourself. Answer 3 short questions below and HerHonour recommends Shield or Armour for you. The HerHonour team checks and approves it.</p></div>
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface2)] p-4">
+            <h2 className="font-bold">3 quick questions — we recommend your plan</h2>
+            <div className="mt-3 space-y-3">
+              <div><label className={labelCls} htmlFor="q-followers">1. How many followers do you have?</label>
+                <select id="q-followers" className={inputCls} value={followers} onChange={(e) => setFollowers(e.target.value)}>
+                  <option value="under-1k">Under 1,000</option><option value="1k-10k">1,000 to 10,000</option><option value="10k-100k">10,000 to 100,000</option><option value="100k+">Over 100,000</option>
+                </select></div>
+              <div><label className={labelCls} htmlFor="q-photos">2. How many photos / videos do you want protected?</label>
+                <select id="q-photos" className={inputCls} value={photos} onChange={(e) => setPhotos(e.target.value)}>
+                  <option value="1">1</option><option value="2-5">2 to 5</option><option value="6-20">6 to 20</option><option value="20+">More than 20</option>
+                </select></div>
+              <div><label className={labelCls} htmlFor="q-urgent">3. Do you need urgent 24x7 protection?</label>
+                <select id="q-urgent" className={inputCls} value={urgent} onChange={(e) => setUrgent(e.target.value)}>
+                  <option value="no">No, normal protection is fine</option><option value="yes">Yes, I need urgent 24x7 protection</option>
+                </select></div>
+              <div><label className={labelCls} htmlFor="q-social">Your Instagram or YouTube link (for Armour check)</label>
+                <input id="q-social" className={inputCls} value={socialLink} onChange={(e) => setSocialLink(e.target.value)} placeholder="https://instagram.com/yourhandle" /></div>
+              {accountType === "agency" && <div><label className={labelCls} htmlFor="q-company">Company details (for Agency check)</label>
+                <input id="q-company" className={inputCls} value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Agency name, city" /></div>}
+            </div>
+            <div className="mt-4 rounded-2xl bg-[var(--accent)] p-4 text-[var(--on-accent)]">
+              <p className="font-bold">{recommended === "agency" ? "We recommend Agency Armour — ₹9,999/month for 10 artists" : recommended === "armour" ? "We recommend Armour — ₹1,999/month, Most Protected" : recommended === "shield" ? "We recommend Shield — ₹599/month, Good protection" : "We recommend Suraksha Basic — Free for every woman"}</p>
+              <p className="mt-1 text-sm opacity-90">{recommended === "free" ? "Start free. You can request Shield or Armour later from Pricing." : "The HerHonour team will check your link and approve your plan. Until then your account shows Waiting for approval."}</p>
+            </div>
+          </div>
         </>)}
         <div><label className={labelCls} htmlFor="auth-phone">Phone number</label><input id="auth-phone" {...FIELDS.requestOtp.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+91 …" /></div>
         {!(mode === "signup" && sentCode) && <div><label className={labelCls} htmlFor="auth-pin">{mode === "signup" ? "Create a PIN (4 or more digits)" : "Your PIN"}</label><input id="auth-pin" {...FIELDS.requestOtp.pin} className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} /></div>}
@@ -335,13 +377,16 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
     { done: data.hashes.some((h) => h.status === "active"), label: "Register a hash fingerprint of your originals", view: "vault" as View },
     { done: Boolean(data.profile.handle || data.profile.keywords), label: "Set your name, handle and monitoring keywords", view: "alerts" as View },
     { done: data.cases.length > 0, label: "Know how to report a leak in one minute", view: "report" as View },
-    { done: data.profile.plan !== "free", label: "Turn on monitoring with Creator or Star", view: "pricing" as View },
+    { done: data.profile.plan !== "free", label: "Turn on monitoring with Shield or Armour", view: "pricing" as View },
   ];
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
+        {data.profile.planApproval === "pending" && data.profile.requestedPlan && <p className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Waiting for approval: {planLabel(data.profile.requestedPlan)} — the HerHonour team is checking your details and will approve your plan. You are on Suraksha Basic until then.</p>}
+        {data.profile.planApproval === "rejected" && <p className="mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900">Your plan request was not approved. Please contact the HerHonour team from Help &amp; Legal, or stay on Suraksha Basic.</p>}
+        {data.profile.recommendedPlan && data.profile.recommendedPlan !== "free" && data.profile.plan === "free" && data.profile.planApproval !== "pending" && <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold">Recommended for you: {planLabel(data.profile.recommendedPlan)} — request it from Pricing.</p>}
         <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">Your account, cases and hashes are stored only in this browser for now. They are not shared with the HerHonour team yet, and they will be lost if this browser's data is cleared. A shared account is coming — see Pricing for what is live today.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -522,7 +567,8 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   const past = data.alerts.filter((a) => a.status !== "pending");
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Monitoring alerts</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">We scan the public web for your name, handle and keywords across Google, Instagram, X, Telegram public channels, Reddit and more. You decide on every alert: <strong>Yes, this is me</strong> opens a takedown case; <strong>No</strong> dismisses it.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Monitoring alerts</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">We scan the public web for your name, handle and keywords across Google, Instagram, X, Telegram public channels, Reddit and more. You decide on every alert: <strong>Yes, this is me</strong> opens a takedown case; <strong>No</strong> dismisses it.</p>
+      <p className="mt-3 max-w-3xl rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">{FREE_SCAN_RULE}</p></div>
       <section className={cardCls}>
         <h2 className="text-xl font-bold">Who should we watch for?</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -720,24 +766,32 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
 
 function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
   const choose = useMutation({
-    mutationFn: (plan: "free" | "creator" | "star" | "agency" | "emergency") => api.choosePlan({ sessionToken: sessionToken(), plan }),
-    onSuccess: (_r, plan) => { refresh(); say(plan === "free" ? "Suraksha Basic is active. Free, forever." : plan === "emergency" ? "Emergency takedown recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you." : "Plan selected and recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you."); },
+    mutationFn: (plan: "free" | "shield" | "armour" | "agency" | "emergency") => api.choosePlan({ sessionToken: sessionToken(), plan }),
+    onSuccess: (_r, plan) => { refresh(); say(plan === "free" ? "Suraksha Basic is active. Free, forever." : plan === "emergency" ? "Emergency takedown recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you." : "Request sent. Waiting for HerHonour team approval — your plan will be activated after approval. There is no online payment yet — the team confirms payment manually and will contact you."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
   return (
     <div className="space-y-6">
-      <div><h1 className="font-display text-4xl font-bold">Pricing & subscription</h1><p className="mt-1 text-[var(--dim)]">{`You are on the ${planLabel(data.profile.plan)} plan. Paid plans are recorded here. There is no online payment yet — the HerHonour team confirms payment manually and will contact you to complete it.`}</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Pricing & subscription</h1><p className="mt-1 text-[var(--dim)]">{`You are on the ${planLabel(data.profile.plan)} plan. Paid plans are recorded here. There is no online payment yet — the HerHonour team confirms payment manually and will contact you to complete it.`}</p>
+      <p className="mt-3 max-w-3xl rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">{FREE_SCAN_RULE}</p>
+      {data.profile.planApproval === "pending" && data.profile.requestedPlan && <p className="mt-3 max-w-3xl rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Waiting for approval: {planLabel(data.profile.requestedPlan)} — the HerHonour team is checking your details and will approve your plan.</p>}</div>
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
-        {PLANS.map((p) => (
-          <section key={p.id} className={`${cardCls} ${data.profile.plan === p.id ? "outline-2 outline-[var(--gold)]" : ""}`}>
+        {PLANS.map((p) => {
+          const isCurrent = data.profile.plan === p.id;
+          const isPending = data.profile.planApproval === "pending" && data.profile.requestedPlan === p.id;
+          return (
+          <section key={p.id} className={`${cardCls} ${p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""} ${isCurrent ? "outline-2 outline-[var(--gold)]" : ""}`}>
+            {p.badge && <span className="mb-2 inline-block rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{p.id === "armour" ? "Most Popular — Most Protected" : p.badge}</span>}
             <h2 className="text-lg font-bold">{p.name}</h2><p className="text-sm text-[var(--dim)]">{p.tag}</p>
             <p className="mt-3 text-3xl font-extrabold">₹{p.price.toLocaleString("en-IN")}<span className="text-base font-semibold text-[var(--dim)]">{p.price ? " /month" : " forever"}</span></p>
             <ul className="mt-4 space-y-2 text-sm">{p.features.map((f) => <li key={f} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent2)]" />{f}</li>)}</ul>
-            <button type="button" className={`${data.profile.plan === p.id ? btnGhost : btnPrimary} mt-5 w-full`} disabled={data.profile.plan === p.id || choose.isPending} onClick={() => choose.mutate(p.id)}>
-              {data.profile.plan === p.id ? "Current plan" : `Choose ${p.name}`}
+            <button type="button" className={`${isCurrent ? btnGhost : btnPrimary} mt-5 w-full`} disabled={isCurrent || isPending || choose.isPending} onClick={() => choose.mutate(p.id)}>
+              {isCurrent ? "Current plan" : isPending ? "Waiting for approval" : p.id === "free" ? "Choose Suraksha Basic" : `Request ${p.name}`}
             </button>
+            {isPending && <p className="mt-2 text-center text-sm font-semibold text-amber-900">Waiting for HerHonour team approval.</p>}
           </section>
-        ))}
+          );
+        })}
       </div>
       <section className="flex flex-col items-start justify-between gap-3 rounded-3xl bg-[var(--accent)] p-6 text-[var(--on-accent)] md:flex-row md:items-center">
         <div><h2 className="text-xl font-bold">Emergency takedown — ₹1,999 per link</h2><p className="opacity-90">One spreading link, front of the queue. Report the link and tick Emergency, or order here first.</p></div>
@@ -774,6 +828,11 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
     onSuccess: () => { refresh(); say("Artist removed from the roster."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
+  const approve = useMutation({
+    mutationFn: (v: { profileId: number; approve: boolean }) => api.approvePlan({ sessionToken: sessionToken(), ...v }),
+    onSuccess: (_r, v) => { refresh(); say(v.approve ? "Plan approved. The member is now on the requested plan." : "Plan request rejected."); },
+    onError: (e) => say(e instanceof Error ? e.message : String(e)),
+  });
   if (isAdmin) {
     return (
       <div className="space-y-5">
@@ -792,6 +851,24 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
             </button>))}</div>}
         </section>
         <section className={cardCls}>
+          <h2 className="font-display text-3xl font-bold">Plan approvals — waiting for you</h2>
+          <p className="mt-1 text-sm text-[var(--dim)]">Members who requested Shield, Armour or Agency Armour. Check their Instagram / YouTube link or company details, then approve. Until you approve, they stay on Suraksha Basic and see Waiting for approval.</p>
+          {(data.pendingApprovals ?? []).length === 0
+            ? <p className="mt-3 text-[var(--dim)]">No plan requests waiting for approval.</p>
+            : <div className="mt-4 space-y-3">{(data.pendingApprovals ?? []).map((pa) => (
+              <article key={pa.id} className="rounded-2xl border border-[var(--border)] px-4 py-3">
+                <p className="font-bold">{pa.name} · {pa.phone}</p>
+                <p className="mt-1 text-sm text-[var(--dim)]">{`Requested: ${planLabel(pa.requestedPlan)} · Followers: ${pa.qualification.followers} · Photos/videos: ${pa.qualification.photos} · Urgent 24x7: ${pa.qualification.urgent}`}</p>
+                {pa.qualification.socialLink && <a href={pa.qualification.socialLink} target="_blank" rel="noreferrer" className="break-all text-sm font-semibold text-[var(--accent2)] underline">{pa.qualification.socialLink}</a>}
+                {pa.qualification.company && <p className="text-sm text-[var(--dim)]">Company: {pa.qualification.company}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={btnPrimary} onClick={() => approve.mutate({ profileId: pa.id, approve: true })}><Check size={16} /> Approve {planLabel(pa.requestedPlan)}</button>
+                  <button type="button" className={btnGhost} onClick={() => approve.mutate({ profileId: pa.id, approve: false })}>Reject</button>
+                </div>
+              </article>))}
+            </div>}
+        </section>
+        <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Support tickets</h2>
           <p className="mt-1 text-sm text-[var(--dim)]">Reply to members from Help &amp; Legal. Tickets are saved in each member's own browser for now, so the team inbox is filled once shared accounts go live.</p>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -804,7 +881,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
   }
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Agency dashboard</h1><p className="mt-1 text-[var(--dim)]">{`Protect up to 10 artists under one Agency plan (₹4,999/month). You are using ${data.artists.length} of 10 seats.`}</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Agency dashboard</h1><p className="mt-1 text-[var(--dim)]">{`Protect up to 10 artists under one Agency Armour plan (₹9,999/month). You are using ${data.artists.length} of 10 seats.`}</p></div>
       <section className={cardCls}>
         <h2 className="text-xl font-bold">Add an artist</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -813,7 +890,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
           <div><label className={labelCls} htmlFor="art-phone">Phone</label><input id="art-phone" {...FIELDS.addArtist.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></div>
         </div>
         <button type="button" className={`${btnPrimary} mt-4`} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()}><Users size={18} /> Add artist</button>
-        {data.profile.plan !== "agency" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: choose the Agency plan in Pricing to cover the full roster.</p>}
+        {data.profile.plan !== "agency" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: request the Agency Armour plan in Pricing to cover the full roster.</p>}
       </section>
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Your roster</h2>
