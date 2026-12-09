@@ -105,7 +105,7 @@ function AppInner({ initialView }: { initialView?: View }) {
     queryFn: () => api.getState({ sessionToken: token ?? "" }),
     enabled: token != null,
   });
-  useEffect(() => { if (token != null && view === "home") setView("dashboard"); }, [token, view]);
+  useEffect(() => { if (token != null && (view === "home" || view === "auth")) setView("dashboard"); }, [token, view]);
   const invalidate = () => qc.invalidateQueries({ queryKey: ["state", token] });
   const say = (m: string) => { setNotice(m); window.setTimeout(() => setNotice(""), 4500); };
 
