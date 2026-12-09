@@ -1,5 +1,5 @@
 import AppPage from "../../components/AppPage";
 
 export default function Page() {
-  return <AppPage initialView="team" />;
+  return <AppPage initialView="agency" />;
 }

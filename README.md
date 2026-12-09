@@ -23,6 +23,8 @@ This repo is a verbatim port of the HerHonour app built in Muse (the canonical v
 
 All data is stored in the browser's localStorage for now (no external database yet). No payment gateway is connected yet — paid plans are recorded as **payment-pending** until payment is confirmed. No SMS gateway is connected yet — the demo OTP is shown on screen.
 
+**Before real paying customers:** see [TODO-PAYMENTS-BACKEND.md](TODO-PAYMENTS-BACKEND.md) — exactly what Devdutt needs to provide (Razorpay keys, Supabase project) to enable real payments and a shared backend. No keys are in this repo.
+
 ## Run locally
 
 ```bash

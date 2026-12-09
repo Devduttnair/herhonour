@@ -17,6 +17,8 @@ export type AppView =
   | "cases"
   | "pricing"
   | "team"
+  | "admin"
+  | "agency"
   | "help"
   | "auth";
 

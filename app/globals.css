@@ -31,6 +31,10 @@
    in app/layout.js (self-hosted, no runtime Google Fonts dependency), so
    the @import is dropped here. The variable is set on <html> by layout. */
 .font-display { font-family: var(--font-cormorant, "Cormorant Garamond"), "Cormorant Garamond", Georgia, serif; }
+/* QA fix (Dec 2026): at ~443px wide, long URLs and checklist rows could
+   push content off the right edge. Nothing may create horizontal scroll. */
+html, body { overflow-x: clip; }
+img, video { max-width: 100%; }
 /* ADAPTATION: the canonical theme gets pt-safe / pb-safe from the
    tailwindcss-safe-area plugin. The same two utilities, defined here,
    keep the identical class names and behaviour. */

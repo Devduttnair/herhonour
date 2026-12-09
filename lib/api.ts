@@ -342,7 +342,7 @@ export const api = {
       body: JSON.stringify({ terms: uniqueTerms }),
     });
     if (!res.ok) throw new Error("The public-web scan could not be reached right now. Please try again in a moment.");
-    const data = (await res.json()) as { results?: { title: string; url: string; source: string; snippet: string }[] };
+    const data = (await res.json()) as { results?: { title: string; url: string; source: string; snippet: string }[]; weakFiltered?: number };
     const seen = new Set(db.alerts.filter((a) => a.profileId === me.id).map((a) => a.url));
     let found = 0;
     for (const r of (data.results ?? []).slice(0, 24)) {
@@ -355,7 +355,7 @@ export const api = {
       found += 1;
     }
     saveDB(db);
-    return { found, queries };
+    return { found, weakFiltered: data.weakFiltered ?? 0, queries };
   },
 
   async respondAlert(args: { sessionToken: string; alertId: number; decision: "confirmed" | "dismissed" }) {

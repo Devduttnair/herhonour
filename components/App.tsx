@@ -29,7 +29,7 @@ const FIELDS = {
 
 type State = ApiResponse<typeof api, "getState">;
 type CaseRow = State["cases"][number];
-type View = "home" | "dashboard" | "report" | "vault" | "alerts" | "cases" | "pricing" | "team" | "help" | "auth";
+type View = "home" | "dashboard" | "report" | "vault" | "alerts" | "cases" | "pricing" | "team" | "admin" | "agency" | "help" | "auth";
 
 const PLATFORMS = ["Google", "Instagram", "X", "Telegram", "Reddit", "YouTube", "Facebook", "Adult site", "Other website"];
 const PLANS = [
@@ -52,6 +52,19 @@ function fmtDate(iso: string) {
 }
 function statusLabel(s: string) {
   return ({ submitted: "Submitted", in_review: "In Review", removed: "Removed", rejected: "Rejected", pending: "Pending", confirmed: "Confirmed", dismissed: "Dismissed", active: "Active", revoked: "Revoked", pending_payment: "Payment pending", cancelled: "Cancelled", open: "Open", answered: "Answered", closed: "Closed", none: "Not started", requested: "Requested", filed: "Filed with police", received: "Received" } as Record<string, string>)[s] ?? s;
+}
+function planLabel(p: string) {
+  return ({ free: "Suraksha Basic", creator: "Creator", star: "Star", agency: "Agency", emergency: "Emergency" } as Record<string, string>)[p] ?? p;
+}
+function contentTypeLabel(s: string) {
+  return ({ deepfake: "Deepfake", leaked: "Real leaked", morphed: "Morphed", impersonation: "Impersonation", other: "Other misuse" } as Record<string, string>)[s] ?? s;
+}
+// File sizes must never show "0 KB" for a real file: 254 bytes is "254 B".
+function fmtFileSize(bytes: number): string {
+  if (!(bytes > 0)) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2).replace(/\.?0+$/, "")} KB`;
+  return `${(bytes / 1048576).toFixed(2).replace(/\.?0+$/, "")} MB`;
 }
 function statusColor(s: string) {
   if (s === "removed" || s === "active" || s === "confirmed" || s === "answered") return "bg-emerald-100 text-emerald-900";
@@ -119,25 +132,28 @@ function AppInner({ initialView }: { initialView?: View }) {
     </div>
   );
   const data = state.data;
-  const nav: { id: View; label: string; icon: ReactNode }[] = [
-    { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={20} /> },
-    { id: "report", label: "Report a Leak", icon: <Siren size={20} /> },
-    { id: "vault", label: "Hash Vault", icon: <Fingerprint size={20} /> },
-    { id: "alerts", label: "Alerts", icon: <BellRing size={20} /> },
-    { id: "cases", label: "Takedowns", icon: <FileSearch size={20} /> },
-    { id: "pricing", label: "Pricing", icon: <Crown size={20} /> },
-    { id: "team", label: data.profile.accountType === "admin" ? "Admin" : "Agency", icon: <Users size={20} /> },
-    { id: "help", label: "Help & Legal", icon: <LifeBuoy size={20} /> },
+  const isAdmin = data.profile.accountType === "admin";
+  const showAgency = data.profile.plan === "agency" || data.profile.accountType === "agency" || data.artists.length > 0;
+  const nav: { id: View; label: string; short: string; icon: ReactNode }[] = [
+    { id: "dashboard", label: "Dashboard", short: "Dashboard", icon: <LayoutDashboard size={20} /> },
+    { id: "report", label: "Report a Leak", short: "Report", icon: <Siren size={20} /> },
+    { id: "vault", label: "Hash Vault", short: "Vault", icon: <Fingerprint size={20} /> },
+    { id: "alerts", label: "Alerts", short: "Alerts", icon: <BellRing size={20} /> },
+    { id: "cases", label: "Takedowns", short: "Takedowns", icon: <FileSearch size={20} /> },
+    { id: "pricing", label: "Pricing", short: "Pricing", icon: <Crown size={20} /> },
+    ...(isAdmin ? [{ id: "admin" as View, label: "Admin", short: "Admin", icon: <Users size={20} /> }] : []),
+    ...(showAgency ? [{ id: "agency" as View, label: "Agency", short: "Agency", icon: <Users size={20} /> }] : []),
+    { id: "help", label: "Help & Legal", short: "Help", icon: <LifeBuoy size={20} /> },
   ];
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg)]/95 pt-safe backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <button type="button" onClick={() => setView("dashboard")} className="flex items-center gap-2 text-left" aria-label="HerHonour dashboard">
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><ShieldCheck size={20} /></span>
-            <span><span className="font-display block text-2xl font-bold leading-none">HerHonour</span><span className="text-xs text-[var(--dim)]">{data.profile.name} · {statusLabel(data.profile.plan)} plan</span></span>
+          <button type="button" onClick={() => setView("dashboard")} className="flex min-w-0 items-center gap-2 text-left" aria-label="HerHonour dashboard">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><ShieldCheck size={20} /></span>
+            <span className="min-w-0"><span className="font-display block truncate text-2xl font-bold leading-none">HerHonour</span><span className="block truncate text-xs text-[var(--dim)]">{`${data.profile.name} · ${planLabel(data.profile.plan)} plan`}</span></span>
           </button>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button type="button" className={btnPrimary} onClick={() => setView("report")}><Siren size={18} /> Report</button>
             <button type="button" className={btnGhost} onClick={logout} aria-label="Log out"><LogOut size={18} /></button>
           </div>
@@ -148,7 +164,7 @@ function AppInner({ initialView }: { initialView?: View }) {
           ))}
         </nav>
       </header>
-      <main className="mx-auto max-w-6xl px-4 pb-32 pt-5 md:pb-12">
+      <main className="mx-auto max-w-6xl overflow-x-hidden px-4 pb-44 pt-5 md:pb-12">
         {notice && <div className="mb-4 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 font-semibold" role="status">{notice}</div>}
         {view === "dashboard" && <Dashboard data={data} go={setView} />}
         {view === "report" && <ReportForm data={data} done={(id) => { invalidate(); say(`Case #${id} opened. Evidence preserved and takedown tracking started.`); setView("cases"); }} />}
@@ -156,18 +172,15 @@ function AppInner({ initialView }: { initialView?: View }) {
         {view === "alerts" && <Alerts data={data} refresh={invalidate} say={say} go={setView} />}
         {view === "cases" && <Cases data={data} refresh={invalidate} say={say} go={setView} />}
         {view === "pricing" && <Pricing data={data} refresh={invalidate} say={say} />}
-        {view === "team" && <Team data={data} refresh={invalidate} say={say} go={setView} />}
+        {view === "team" && <Team data={data} refresh={invalidate} say={say} go={setView} mode={isAdmin ? "admin" : "agency"} />}
+        {view === "admin" && <Team data={data} refresh={invalidate} say={say} go={setView} mode="admin" />}
+        {view === "agency" && <Team data={data} refresh={invalidate} say={say} go={setView} mode="agency" />}
         {view === "help" && <Help data={data} refresh={invalidate} say={say} />}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)] pb-safe md:hidden" aria-label="Main">
-        <div className="grid grid-cols-5">
-          {nav.slice(0, 5).map((n) => (
-            <button key={n.id} type="button" onClick={() => setView(n.id)} className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[11px] font-bold ${view === n.id ? "text-[var(--accent2)]" : "text-[var(--dim)]"}`}>{n.icon}{n.label.replace(" a Leak", "").replace("Hash ", "")}</button>
-          ))}
-        </div>
-        <div className="grid grid-cols-3 border-t border-[var(--border)]">
-          {nav.slice(5).map((n) => (
-            <button key={n.id} type="button" onClick={() => setView(n.id)} className={`flex items-center justify-center gap-1.5 px-1 py-2 text-[11px] font-bold ${view === n.id ? "text-[var(--accent2)]" : "text-[var(--dim)]"}`}>{n.icon}{n.label}</button>
+        <div className="flex flex-wrap">
+          {nav.map((n) => (
+            <button key={n.id} type="button" onClick={() => setView(n.id)} className={`flex min-w-[25%] flex-1 flex-col items-center gap-0.5 border-t border-[var(--border)] px-1 py-2 text-[11px] font-bold ${view === n.id ? "text-[var(--accent2)]" : "text-[var(--dim)]"}`}>{n.icon}<span className="truncate">{n.short}</span></button>
           ))}
         </div>
       </nav>
@@ -327,8 +340,9 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-4xl font-bold">Namaste, {data.profile.name.split(" ")[0]}. You are protected here.</h1>
-        <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket across HerHonour." : `${statusLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
+        <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
+        <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
+        <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">Your account, cases and hashes are stored only in this browser for now. They are not shared with the HerHonour team yet, and they will be lost if this browser's data is cleared. A shared account is coming — see Pricing for what is live today.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
@@ -349,7 +363,7 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
             {checklist.map((c) => (
               <button key={c.label} type="button" onClick={() => go(c.view)} className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 text-left font-semibold">
                 <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${c.done ? "bg-emerald-100 text-emerald-900" : "bg-[var(--surface2)]"}`}>{c.done ? <Check size={17} /> : <Clock3 size={17} />}</span>
-                <span className="flex-1">{c.label}</span><ChevronRight size={18} className="text-[var(--dim)]" />
+                <span className="min-w-0 flex-1 break-words">{c.label}</span><ChevronRight size={18} className="shrink-0 text-[var(--dim)]" />
               </button>
             ))}
           </div>
@@ -360,7 +374,7 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
             ? <div className="mt-4"><p className="leading-relaxed text-[var(--dim)]">No cases yet — and we pray it stays that way. If a link ever appears, report it and we will track Submitted, In Review and Removed with proof.</p><button type="button" className={`${btnPrimary} mt-4`} onClick={() => go("report")}><Siren size={18} /> Report a leak</button></div>
             : <div className="mt-4 space-y-3">{data.cases.slice(0, 4).map((c) => (
               <button key={c.id} type="button" onClick={() => go("cases")} className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 text-left">
-                <span className="min-w-0 flex-1"><span className="block truncate font-bold">Case #{c.id} · {c.platform}</span><span className="block truncate text-sm text-[var(--dim)]">{c.url}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{`Case #${c.id} · ${c.platform}`}</span><span className="block break-all text-sm text-[var(--dim)]">{c.url}</span></span>
                 <Chip>{statusLabel(c.status)}</Chip>
               </button>))}</div>}
         </section>
@@ -424,7 +438,7 @@ function ReportForm({ data, done }: { data: State; done: (id: number) => void })
         </div>
         <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[var(--border)] p-4">
           <input type="checkbox" className="mt-1 h-5 w-5" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} />
-          <span><span className="font-bold">Emergency takedown — ₹1,999 for this link</span><span className="block text-sm text-[var(--dim)]">Front of the queue, highest priority. Recorded in your billing; activation after payment confirmation.</span></span>
+          <span><span className="font-bold">Emergency takedown — ₹1,999 for this link</span><span className="block text-sm text-[var(--dim)]">Front of the queue, highest priority. Recorded in your billing. There is no online payment yet — the team confirms payment manually and will contact you.</span></span>
         </label>
         {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
         <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={mut.isPending}><Siren size={20} /> {mut.isPending ? "Preserving evidence…" : "Preserve evidence and open case"}</button>
@@ -456,7 +470,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
           <div><label className={labelCls} htmlFor="vault-label">Name for this original</label><input id="vault-label" {...FIELDS.registerHash.label} className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Film still, profile photo" /></div>
         </div>
         {busy && <p className="mt-3 font-semibold">Creating fingerprint on your device…</p>}
-        {hash && <div className="mt-4 rounded-2xl bg-[var(--surface2)] p-4"><p className="text-sm font-bold">SHA-256 fingerprint</p><p className="mt-1 break-all font-mono text-sm">{hash}</p><p className="mt-1 text-sm text-[var(--dim)]">{file?.name} · {file ? `${(file.size / 1024).toFixed(0)} KB` : ""} · original stays on your device</p></div>}
+        {hash && <div className="mt-4 rounded-2xl bg-[var(--surface2)] p-4"><p className="text-sm font-bold">SHA-256 fingerprint</p><p className="mt-1 break-all font-mono text-sm">{hash}</p><p className="mt-1 break-all text-sm text-[var(--dim)]">{file ? `${file.name} · ${fmtFileSize(file.size)} · original stays on your device` : "original stays on your device"}</p></div>}
         {error && <p className="mt-3 rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
         <button type="button" className={`${btnPrimary} mt-4`} disabled={!hash || register.isPending} onClick={() => register.mutate()}><ShieldCheck size={18} /> Register fingerprint</button>
       </section>
@@ -466,7 +480,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
         {data.hashes.map((h) => (
           <article key={h.id} className={cardCls}>
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0"><h3 className="text-lg font-bold">{h.label}</h3><p className="text-sm text-[var(--dim)]">{h.fileName} · {(h.fileSize / 1024).toFixed(0)} KB · {fmtDate(h.createdAt)}</p></div>
+              <div className="min-w-0"><h3 className="text-lg font-bold break-words">{h.label}</h3><p className="text-sm text-[var(--dim)] break-words">{`${h.fileName} · ${fmtFileSize(h.fileSize)} · ${fmtDate(h.createdAt)}`}</p></div>
               <Chip>{statusLabel(h.status)}</Chip>
             </div>
             <p className="mt-3 break-all rounded-xl bg-[var(--surface2)] px-3 py-2 font-mono text-xs">{h.sha256}</p>
@@ -488,6 +502,7 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   const [keywords, setKeywords] = useState(data.profile.keywords);
   const [platforms, setPlatforms] = useState<string[]>(data.profile.platforms.split(",").filter(Boolean));
   const [scanMsg, setScanMsg] = useState("");
+  const [confirmId, setConfirmId] = useState<number | null>(null);
   const save = useMutation({
     mutationFn: () => api.updateProfile({ sessionToken: sessionToken(), publicName, handle, country, keywords, platforms: platforms.join(",") }),
     onSuccess: () => { refresh(); say("Monitoring settings saved."); },
@@ -495,7 +510,7 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   });
   const scan = useMutation({
     mutationFn: () => api.runMonitoringScan({ sessionToken: sessionToken() }),
-    onSuccess: (r) => { refresh(); setScanMsg(r.found ? `Scan complete. ${r.found} new public mention${r.found === 1 ? "" : "s"} found for your review below.` : "Scan complete. No new public mentions found this time."); },
+    onSuccess: (r) => { refresh(); setScanMsg(`Scan complete. ${r.found ? `${r.found} new public mention${r.found === 1 ? "" : "s"} found for your review below.` : "No new public mentions found this time."}${r.weakFiltered ? ` ${r.weakFiltered} weak match${r.weakFiltered === 1 ? " was" : "es were"} hidden because they did not clearly mention you.` : ""}`); },
     onError: (e) => setScanMsg(e instanceof Error ? e.message : String(e)),
   });
   const respond = useMutation({
@@ -533,14 +548,25 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
         {pending.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>No alerts waiting. Run a scan, and any new public mention of you will appear here for your Yes / No decision.</p>}
         {pending.map((a) => (
           <article key={a.id} className={cardCls}>
-            <div className="flex flex-wrap items-center gap-2"><Chip tone="bg-amber-100 text-amber-900">Possible match</Chip><span className="text-sm text-[var(--dim)]">{a.source} · {fmtDate(a.createdAt)}</span></div>
-            <h3 className="mt-2 text-lg font-bold">{a.title}</h3>
+            <div className="flex flex-wrap items-center gap-2"><Chip tone="bg-amber-100 text-amber-900">Possible match</Chip><span className="text-sm text-[var(--dim)]">{`${a.source} · ${fmtDate(a.createdAt)}`}</span></div>
+            <h3 className="mt-2 text-lg font-bold break-words">{a.title}</h3>
             {a.snippet && <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-[var(--dim)]">{a.snippet}</p>}
             <a href={a.url} target="_blank" rel="noreferrer" className="mt-2 block break-all font-semibold text-[var(--accent2)] underline">{a.url}</a>
-            <div className="mt-4 flex flex-wrap gap-3">
-              <button type="button" className={btnPrimary} disabled={respond.isPending} onClick={() => respond.mutate({ alertId: a.id, decision: "confirmed" })}><Check size={18} /> Yes, this is me</button>
-              <button type="button" className={btnGhost} disabled={respond.isPending} onClick={() => respond.mutate({ alertId: a.id, decision: "dismissed" })}><X size={18} /> No, not me</button>
-            </div>
+            {confirmId === a.id ? (
+              <div className="mt-4 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] p-4">
+                <p className="font-bold">Please check before you confirm</p>
+                <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Only confirm if this page really shows you, your photo or your video. A wrong confirmation opens a takedown case against a page that may have nothing to do with you. Open the link above and check it first.</p>
+                <div className="mt-3 flex flex-wrap gap-3">
+                  <button type="button" className={btnPrimary} disabled={respond.isPending} onClick={() => { setConfirmId(null); respond.mutate({ alertId: a.id, decision: "confirmed" }); }}><Check size={18} /> Yes, this is really me — open a case</button>
+                  <button type="button" className={btnGhost} onClick={() => setConfirmId(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button type="button" className={btnPrimary} disabled={respond.isPending} onClick={() => setConfirmId(a.id)}><Check size={18} /> Yes, this is me</button>
+                <button type="button" className={btnGhost} disabled={respond.isPending} onClick={() => respond.mutate({ alertId: a.id, decision: "dismissed" })}><X size={18} /> No, not me</button>
+              </div>
+            )}
           </article>
         ))}
       </section>
@@ -603,7 +629,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
         <span className="flex flex-wrap items-center gap-2">
           <span className="text-lg font-extrabold">Case #{c.id}</span><Chip>{statusLabel(c.status)}</Chip>
           {c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
-          <span className="text-sm font-semibold text-[var(--dim)]">{c.platform} · {statusLabel(c.contentType)} · {fmtDate(c.createdAt)}{artist ? ` · for ${artist.name}` : ""}{data.profile.accountType === "admin" ? ` · ${c.ownerName}` : ""}</span>
+          <span className="text-sm font-semibold text-[var(--dim)]">{`${c.platform} · ${contentTypeLabel(c.contentType)} · ${fmtDate(c.createdAt)}${artist ? ` · for ${artist.name}` : ""}${data.profile.accountType === "admin" ? ` · ${c.ownerName}` : ""}`}</span>
         </span>
         <span className="mt-1 block break-all text-sm text-[var(--dim)]">{c.url}</span>
       </button>
@@ -623,7 +649,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
               <h3 className="font-bold">Uploader — public details</h3>
               <p className="mt-1 text-sm">{c.uploaderName || "Username not recorded yet"}</p>
               {c.uploaderProfileUrl && <a href={c.uploaderProfileUrl} target="_blank" rel="noreferrer" className="break-all text-sm font-semibold text-[var(--accent2)] underline">{c.uploaderProfileUrl}</a>}
-              <p className="mt-2 text-sm text-[var(--dim)]">Private IP, phone and email: <strong>{statusLabel(c.legalStatus)}</strong>. These come only through a police legal request to {c.platform}.</p>
+              <p className="mt-2 text-sm text-[var(--dim)]">Private IP, phone and email: <strong>{statusLabel(c.legalStatus)}</strong>{`. These come only through a police legal request to ${c.platform}.`}</p>
             </section>
             <section className="rounded-2xl bg-[var(--surface2)] p-4">
               <h3 className="font-bold">Removal proof</h3>
@@ -651,7 +677,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
               {ev.map((e) => (
                 <div key={e.id} className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm">
                   <p className="break-all font-semibold">{e.url}</p>
-                  <p className="mt-0.5 text-[var(--dim)]">Captured: {e.capturedAt || fmtDate(e.createdAt)}{e.screenshotName ? ` · Screenshot: ${e.screenshotName}` : ""}{e.notes ? ` · ${e.notes}` : ""}</p>
+                  <p className="mt-0.5 break-words text-[var(--dim)]">{`Captured: ${e.capturedAt || fmtDate(e.createdAt)}${e.screenshotName ? ` · Screenshot: ${e.screenshotName}` : ""}${e.notes ? ` · ${e.notes}` : ""}`}</p>
                   {e.screenshotHash && <p className="break-all font-mono text-xs text-[var(--dim)]">Screenshot hash: {e.screenshotHash}</p>}
                 </div>
               ))}
@@ -695,12 +721,12 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
 function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
   const choose = useMutation({
     mutationFn: (plan: "free" | "creator" | "star" | "agency" | "emergency") => api.choosePlan({ sessionToken: sessionToken(), plan }),
-    onSuccess: (_r, plan) => { refresh(); say(plan === "free" ? "Suraksha Basic is active. Free, forever." : plan === "emergency" ? "Emergency takedown recorded. It activates after payment confirmation." : "Plan selected and recorded. It activates after payment confirmation."); },
+    onSuccess: (_r, plan) => { refresh(); say(plan === "free" ? "Suraksha Basic is active. Free, forever." : plan === "emergency" ? "Emergency takedown recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you." : "Plan selected and recorded. There is no online payment yet — the HerHonour team confirms payment manually and will contact you."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
   return (
     <div className="space-y-6">
-      <div><h1 className="font-display text-4xl font-bold">Pricing & subscription</h1><p className="mt-1 text-[var(--dim)]">You are on the <strong>{statusLabel(data.profile.plan)}</strong> plan. Paid plans are recorded here and activated after payment confirmation by the HerHonour team.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Pricing & subscription</h1><p className="mt-1 text-[var(--dim)]">{`You are on the ${planLabel(data.profile.plan)} plan. Paid plans are recorded here. There is no online payment yet — the HerHonour team confirms payment manually and will contact you to complete it.`}</p></div>
       <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
         {PLANS.map((p) => (
           <section key={p.id} className={`${cardCls} ${data.profile.plan === p.id ? "outline-2 outline-[var(--gold)]" : ""}`}>
@@ -722,7 +748,7 @@ function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say
         {data.subscriptions.length === 0 ? <p className="mt-3 text-[var(--dim)]">No billing entries yet.</p> : (
           <div className="mt-4 space-y-2">{data.subscriptions.map((s) => (
             <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] px-4 py-3">
-              <span><strong className="capitalize">{s.plan}</strong> <span className="text-sm text-[var(--dim)]">{s.note} · {fmtDate(s.createdAt)}</span></span>
+              <span><strong className="capitalize">{planLabel(s.plan)}</strong>{" "}<span className="text-sm text-[var(--dim)]">{`${s.note} · ${fmtDate(s.createdAt)}`}</span></span>
               <span className="flex items-center gap-2"><strong>₹{s.amount.toLocaleString("en-IN")}</strong><Chip>{statusLabel(s.status)}</Chip></span>
             </div>))}</div>
         )}
@@ -731,9 +757,13 @@ function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say
   );
 }
 
-function Team({ data, refresh, say, go }: { data: State; refresh: () => void; say: (m: string) => void; go: (v: View) => void }) {
+function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => void; say: (m: string) => void; go: (v: View) => void; mode: "admin" | "agency" }) {
   const [name, setName] = useState(""); const [handle, setHandle] = useState(""); const [phone, setPhone] = useState("");
-  const isAdmin = data.profile.accountType === "admin";
+  // The first account becomes admin, so an Agency-plan admin must still
+  // reach the Agency roster. Admin and Agency are separate views now:
+  // "admin" shows the HerHonour queue, "agency" shows the artist roster.
+  // A non-admin opening the admin view falls through to the roster.
+  const isAdmin = data.profile.accountType === "admin" && mode === "admin";
   const add = useMutation({
     mutationFn: () => api.addArtist({ sessionToken: sessionToken(), name, handle, phone }),
     onSuccess: () => { refresh(); setName(""); setHandle(""); setPhone(""); say("Artist added to your roster."); },
@@ -758,20 +788,23 @@ function Team({ data, refresh, say, go }: { data: State; refresh: () => void; sa
           {data.cases.length === 0 ? <p className="mt-3 text-[var(--dim)]">No cases yet.</p> : <div className="mt-4 space-y-2">{data.cases.map((c) => (
             <button key={c.id} type="button" onClick={() => go("cases")} className="flex w-full flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] px-4 py-3 text-left">
               <strong>Case #{c.id}</strong><Chip>{statusLabel(c.status)}</Chip>{c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
-              <span className="min-w-0 flex-1 truncate text-sm text-[var(--dim)]">{c.ownerName} · {c.platform} · {c.url}</span>
+              <span className="min-w-0 flex-1 break-all text-sm text-[var(--dim)]">{`${c.ownerName} · ${c.platform} · ${c.url}`}</span>
             </button>))}</div>}
         </section>
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Support tickets</h2>
-          <p className="mt-1 text-sm text-[var(--dim)]">Reply to members from Help &amp; Legal.</p>
-          <button type="button" className={`${btnPrimary} mt-4`} onClick={() => go("help")}>Open tickets</button>
+          <p className="mt-1 text-sm text-[var(--dim)]">Reply to members from Help &amp; Legal. Tickets are saved in each member's own browser for now, so the team inbox is filled once shared accounts go live.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className={btnPrimary} onClick={() => go("help")}>Open tickets</button>
+            {data.profile.plan === "agency" && <button type="button" className={btnGhost} onClick={() => go("agency")}><Users size={18} /> Your Agency roster</button>}
+          </div>
         </section>
       </div>
     );
   }
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Agency dashboard</h1><p className="mt-1 text-[var(--dim)]">Protect up to 10 artists under one Agency plan (₹4,999/month). You are using {data.artists.length} of 10 seats.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Agency dashboard</h1><p className="mt-1 text-[var(--dim)]">{`Protect up to 10 artists under one Agency plan (₹4,999/month). You are using ${data.artists.length} of 10 seats.`}</p></div>
       <section className={cardCls}>
         <h2 className="text-xl font-bold">Add an artist</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -790,7 +823,7 @@ function Team({ data, refresh, say, go }: { data: State; refresh: () => void; sa
           return (
             <article key={a.id} className={cardCls}>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h3 className="text-lg font-bold">{a.name}</h3><p className="text-sm text-[var(--dim)]">{a.handle} {a.phone ? `· ${a.phone}` : ""} · {artistCases.length} case{artistCases.length === 1 ? "" : "s"} · {artistCases.filter((c) => c.status === "removed").length} removed</p></div>
+                <div><h3 className="text-lg font-bold break-words">{a.name}</h3><p className="text-sm text-[var(--dim)] break-words">{`${a.handle}${a.phone ? ` · ${a.phone}` : ""} · ${artistCases.length} case${artistCases.length === 1 ? "" : "s"} · ${artistCases.filter((c) => c.status === "removed").length} removed`}</p></div>
                 <div className="flex gap-2">
                   <button type="button" className={btnGhost} onClick={() => go("report")}><Siren size={16} /> Report for her</button>
                   <button type="button" className={btnGhost} aria-label={`Remove ${a.name}`} onClick={() => remove.mutate(a.id)}><Trash2 size={16} /></button>
@@ -810,7 +843,7 @@ function Help({ data, refresh, say }: { data: State; refresh: () => void; say: (
   const isAdmin = data.profile.accountType === "admin";
   const create = useMutation({
     mutationFn: () => api.createTicket({ sessionToken: sessionToken(), category, subject, message }),
-    onSuccess: () => { refresh(); setSubject(""); setMessage(""); say("Ticket opened. The HerHonour team will reply here."); },
+    onSuccess: () => { refresh(); setSubject(""); setMessage(""); say("Ticket saved on this device. Until the shared team inbox is live, the team is not notified automatically — for urgent help, call 1930 or 112."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
   const reply = useMutation({
@@ -835,6 +868,7 @@ function Help({ data, refresh, say }: { data: State; refresh: () => void; say: (
       <div className="grid gap-5 lg:grid-cols-2">
         <form onSubmit={(e) => { e.preventDefault(); if (!subject.trim()) { setTicketError("Please add a subject."); return; } if (!message.trim()) { setTicketError("Please write your message."); return; } setTicketError(""); create.mutate(); }} className={`${cardCls} space-y-4`}>
           <h2 className="font-display text-3xl font-bold">Ask the HerHonour team</h2>
+          <p className="text-sm leading-relaxed text-[var(--dim)]">Tickets are saved on this device for now. The team is not notified automatically yet — for urgent help, call 1930 or 112.</p>
           <div><label className={labelCls} htmlFor="tk-cat">Category</label>
             <select id="tk-cat" className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
               <option>Legal support</option><option>Takedown help</option><option>Monitoring</option><option>Billing</option><option>Agency</option><option>Other</option>
@@ -849,7 +883,7 @@ function Help({ data, refresh, say }: { data: State; refresh: () => void; say: (
           {data.tickets.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>No tickets yet.</p>}
           {data.tickets.map((t) => (
             <article key={t.id} className={cardCls}>
-              <div className="flex flex-wrap items-center gap-2"><strong>{t.subject}</strong><Chip>{statusLabel(t.status)}</Chip><span className="text-sm text-[var(--dim)]">{t.category}{isAdmin ? ` · ${t.ownerName}` : ""} · {fmtDate(t.createdAt)}</span></div>
+              <div className="flex flex-wrap items-center gap-2"><strong>{t.subject}</strong><Chip>{statusLabel(t.status)}</Chip><span className="text-sm text-[var(--dim)]">{`${t.category}${isAdmin ? ` · ${t.ownerName}` : ""} · ${fmtDate(t.createdAt)}`}</span></div>
               <p className="mt-2 leading-relaxed">{t.message}</p>
               {t.reply && <p className="mt-3 rounded-2xl bg-[var(--surface2)] px-4 py-3 leading-relaxed"><strong>HerHonour team:</strong> {t.reply}</p>}
               {isAdmin && t.status !== "closed" && (

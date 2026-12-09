@@ -151,12 +151,40 @@ async function fetchText(url: string): Promise<string | null> {
   }
 }
 
-async function searchTerm(term: string): Promise<{ results: SearchResult[]; failed: boolean }> {
+// QA fix (Dec 2026): the scan used to return every page that mentioned a
+// search term, including generic documentation (e.g. Meta's "test-users"
+// docs for the name "Test User"), and "Yes, this is me" turned one into a
+// takedown case. A result is only a real match when the searched name or
+// handle clearly appears in it. Generic words (test, user, demo, sample,
+// example, name, video, photo, official, account) never count on their own.
+const GENERIC = new Set(["test", "user", "users", "demo", "sample", "example", "name", "video", "photo", "photos", "videos", "official", "account", "new", "best", "top", "free", "online", "watch", "download"]);
+
+function tokensOf(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function isStrong(result: SearchResult, term: string): boolean {
+  const hay = `${result.title} ${result.snippet}`.toLowerCase();
+  const clean = term.replace(/^@+/, "").trim().toLowerCase();
+  if (!clean) return false;
+  // The full name/handle phrase appears in the title or snippet.
+  if (hay.includes(clean)) return true;
+  const termTokens = [...new Set(tokensOf(clean))].filter((t) => !GENERIC.has(t));
+  if (termTokens.length === 0) return false;
+  const hayWords = new Set(tokensOf(hay));
+  const hits = termTokens.filter((t) => hayWords.has(t));
+  if (hits.length >= 2) return true;
+  // One distinctive token, and it is in the title itself.
+  if (hits.length === 1 && tokensOf(result.title.toLowerCase()).includes(hits[0])) return true;
+  return false;
+}
+
+async function searchTerm(term: string): Promise<{ results: SearchResult[]; weakFiltered: number; failed: boolean }> {
   // A social handle is searched as its username: the leading "@" is not
   // part of the name, and quoting "@handle" makes engines return pages
   // about the "@" symbol itself.
   const clean = term.replace(/^@+/, "").trim();
-  if (!clean) return { results: [], failed: false };
+  if (!clean) return { results: [], weakFiltered: 0, failed: false };
   const q = `"${clean}"`;
   const attempts = await Promise.allSettled([
     (async () => { const h = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q)); return h === null ? null : parseBing(h); })(),
@@ -165,15 +193,20 @@ async function searchTerm(term: string): Promise<{ results: SearchResult[]; fail
     (async () => { const h = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q)); return h === null ? null : parseDdg(h); })(),
   ]);
   let anySourceOk = false;
+  const weakUrls = new Set<string>();
   for (const a of attempts) {
     if (a.status === "fulfilled" && a.value !== null) {
       anySourceOk = true;
-      if (a.value.length) return { results: a.value, failed: false };
+      if (a.value.length) {
+        const strong = a.value.filter((r) => isStrong(r, clean));
+        for (const r of a.value) if (!strong.includes(r)) weakUrls.add(r.url);
+        if (strong.length) return { results: strong, weakFiltered: weakUrls.size, failed: false };
+      }
     }
   }
-  // No source returned results. If at least one source answered cleanly,
-  // that is a genuine "no mentions"; otherwise the scan was blocked.
-  return { results: [], failed: !anySourceOk };
+  // No source returned a clearly relevant result. If at least one source
+  // answered cleanly, that is a genuine "no mentions"; otherwise blocked.
+  return { results: [], weakFiltered: weakUrls.size, failed: !anySourceOk };
 }
 
 export async function POST(req: Request) {
@@ -188,8 +221,10 @@ export async function POST(req: Request) {
   const results: SearchResult[] = [];
   const seen = new Set<string>();
   let allFailed = terms.length > 0;
+  let weakFiltered = 0;
   for (const t of perTerm) {
     if (!t.failed) allFailed = false;
+    weakFiltered += t.weakFiltered;
     for (const r of t.results) {
       if (seen.has(r.url)) continue;
       seen.add(r.url);
@@ -202,5 +237,5 @@ export async function POST(req: Request) {
       { status: 502 },
     );
   }
-  return Response.json({ results });
+  return Response.json({ results, weakFiltered });
 }
