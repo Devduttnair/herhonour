@@ -1,20 +1,76 @@
-# HerHonour — what is still needed for real payments and a shared backend
+# HerHonour — what is real now, and what still needs Devdutt's keys
 
-Status on 2026-12-09: the live app at https://herhonour.vercel.app is a
-complete, working demo, but it has NO payment gateway and NO shared server
-database. Everything (accounts, cases, hashes, tickets) is stored only in
-each visitor's own browser (localStorage key `herhonour-db-v2`). That means:
+Status on 2026-12-10: the live app at https://herhonour.vercel.app is a
+complete, working app, with the scan, takedowns, evidence and
+proof-required removal now real (see below). It still has NO payment
+gateway and NO shared server database. Everything (accounts, cases,
+hashes, tickets) is stored only in each visitor's own browser
+(localStorage key `herhonour-db-v2`). That means:
 
-- A paying customer cannot pay online. Every paid plan and emergency order
-  only records "Payment pending" and says honestly in the app that there is
-  no online payment yet and the team confirms payment manually.
-- A case reported on one phone is not visible on another device, and the
-  HerHonour team is not notified. The app now says this plainly on the
-  Dashboard and on the Help page.
+- A paying customer cannot pay online. Every paid plan and emergency
+  order only records "Payment pending" and says honestly in the app
+  that there is no online payment yet and the team confirms payment
+  manually.
+- A case reported on one phone is not visible on another device, and
+  the HerHonour team is not notified. The app says this plainly on
+  the Dashboard and on the Help page.
 - If a visitor clears their browser data, their account and cases are gone.
 
 Do NOT take real paying customers until the two items below are done.
 No keys are in this repo and none should ever be committed.
+
+## What is real now (2026-12-10 build)
+
+- **Scan** (`app/api/scan/route.ts`, server-side, no key): Bing web
+  search and RSS, Google News RSS, DuckDuckGo Lite, Reddit public
+  JSON search, site-restricted Bing queries for public pages on
+  Instagram, X, YouTube, Facebook and Telegram public channels,
+  YouTube's own search page, and the public search indexes of adult
+  sites (Eporner public API, verified working; Pornhub webmasters
+  search, attempted, usually blocked from India-based IPs). Every
+  alert links to a real URL found in that scan. After each scan the
+  app lists exactly which sources were searched and which could not
+  be reached. Adult results are shown only as a neutral "Possible
+  match on <host>" with the real URL, never a video title or snippet.
+  The scan searches by verified name, handle and keywords only. It
+  does NOT search by face fingerprint: no search engine indexes by a
+  SHA-256 hash. It cannot search private WhatsApp groups, private
+  Telegram groups, private accounts, or sites that block automated
+  checks. Face matching against the public web needs a real
+  image-search API key (not connected).
+- **Takedowns**: each of the 4 drafts (IT Act, DMCA, Google,
+  cybercrime) has Copy (with Copied confirmation), Download as .txt,
+  an Email-this-draft mailto link, and real "Open submission page"
+  links: Google removal form, cybercrime.gov.in, and the platform's
+  own report page (Instagram, Facebook/Meta NCII, X, YouTube, Reddit,
+  Telegram). HerHonour drafts and opens the page; the platform itself
+  decides on removal.
+- **Evidence**: every case has a "Download evidence file" button
+  producing a timestamped .txt record (case id, URL, platform,
+  content type, uploader public details, date/time reported,
+  screenshot name and hash, all case events, verification status).
+- **Removed only with proof**: `lib/api.ts` updateCase throws unless
+  a non-empty proofNote is supplied when the status is "removed",
+  and the Cases UI requires the "Proof of removal - link or note,
+  required" field. No case is ever auto-marked Removed.
+- **Signup plans**: all four plans are shown at signup (Suraksha
+  Basic free, Shield Rs 599, Armour Rs 1,999, Agency Armour Rs
+  9,999). The chosen plan travels through the OTP flow and the
+  account is created on it directly, no approval, exactly like
+  choosing from Pricing. Paid plans are recorded as payment pending.
+- **Payments code (ready, env-gated)**: `app/api/payments/`
+  create-order, verify and create-subscription (UPI Autopay) call the
+  Razorpay REST APIs with the exact plan amounts from `lib/plans.ts`.
+  With no keys they answer 503 "payments not connected yet" and never
+  mark a plan active. No razorpay npm package is used, so the build
+  cannot break when keys are absent.
+- **SMS code (ready, env-gated)**: `lib/sms.ts` sends the OTP by real
+  SMS through MSG91 when keys are set, and `app/api/otp/send/route.ts`
+  serves it. With no keys the demo OTP stays on screen.
+- **Supabase code (ready, env-gated)**: `supabase/schema.sql` has all
+  12 tables matching `lib/api.ts` with Row Level Security enabled and
+  deny-by-default policies; `lib/supabase.ts` is a safe no-op when env
+  vars are absent.
 
 ## 1. Real payments — Razorpay (Devdutt to provide)
 
@@ -25,17 +81,19 @@ No keys are in this repo and none should ever be committed.
    Variables, add:
    - `RAZORPAY_KEY_ID`
    - `RAZORPAY_KEY_SECRET` (mark as Sensitive)
-4. Code to add (integration points already prepared):
-   - New server route `app/api/payments/create-order/route.ts` that creates a
-     Razorpay order with the plan amount from `lib/api.ts` PLANS
-     (Shield ₹599, Armour ₹1999, Agency Armour ₹9999, Emergency ₹1999).
-   - New server route `app/api/payments/verify/route.ts` that verifies the
-     Razorpay signature with the secret and only then marks the
-     subscription `active` in the database (see item 2).
-   - In `components/App.tsx`, the Pricing `choose` mutation should call the
-     create-order route and open Razorpay Checkout instead of recording
-     "Payment pending". Until then, the honest "no online payment yet"
-     wording must stay.
+4. Code status: the routes already exist and are env-gated
+   (`app/api/payments/create-order/route.ts`,
+   `app/api/payments/verify/route.ts`,
+   `app/api/payments/create-subscription/route.ts`). What is left is
+   the UI wiring, in `components/App.tsx`: the Pricing `choose`
+   mutation should call the create-order route and open Razorpay
+   Checkout instead of recording "Payment pending", and on return call
+   the verify route. Until then, the honest "no online payment yet"
+   wording must stay. For monthly UPI Autopay, use the
+   create-subscription route (Shield/Armour/Agency Armour only;
+   Emergency is one-time). The verify route proves the payment, but
+   the plan is only marked active once the shared database (item 2)
+   is live; until then the team confirms payment manually.
 5. Test with Razorpay test cards/UPI before going live. Never charge a
    real card in Test mode and never share the Key Secret in chat.
 
@@ -46,27 +104,45 @@ No keys are in this repo and none should ever be committed.
    - Anon public key → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - Service role key → `SUPABASE_SERVICE_ROLE_KEY` (Sensitive, server only)
 2. In Vercel: Settings → Environment Variables, add the three above.
-3. Code to add (integration point already prepared):
-   - `lib/api.ts` is the ONLY file that talks to storage. It is a verbatim
-     port of the canonical Muse app's 17 server actions, currently backed
-     by localStorage. Swap its `loadDB`/`saveDB` for Supabase calls against
-     tables with the same names as the canonical Drizzle schema
-     (`profiles`, `sessions`, `otp_requests`, `hashes`, `cases`,
-     `case_events`, `evidence`, `alerts`, `subscriptions`, `artists`,
-     `tickets`) — see `~/workspace/ts-spaces/herhonour/server/src/schema.ts`
-     for the canonical schema. The UI in `components/App.tsx` does not
-     need to change.
-   - Enable Row Level Security and grant access to `authenticated`/`anon`
-     exactly as the canonical app does; never disable RLS to make
-     development easier.
-   - Move the OTP out of the screen: send it by real SMS (MSG91/Twilio)
-     once the database is live. The demo OTP shown on screen must be
-     removed at that point.
-4. After the swap, verify: sign up on a phone, log in on a laptop with the
-   same account, and confirm the same cases, hashes and tickets appear.
-   Then remove the browser-only warning from the Dashboard.
+3. Run `supabase/schema.sql` once in the Supabase SQL editor. It
+   creates the tables with the same names and fields as `lib/api.ts`
+   (`profiles`, `sessions`, `otp_requests`, `hashes`, `cases`,
+   `case_events`, `evidence`, `alerts`, `subscriptions`, `artists`,
+   `tickets`, `verifications`), with Row Level Security enabled and
+   deny-by-default policies. Never disable RLS to make development
+   easier.
+4. Code to add (integration points already prepared):
+   - `lib/api.ts` is the ONLY file that talks to storage. Swap its
+     `loadDB`/`saveDB` for Supabase calls (client in
+     `lib/supabase.ts`) against those tables. The UI in
+     `components/App.tsx` does not need to change.
+   - `app/api/payments/verify/route.ts` is where the subscription row
+     is flipped to `active` after signature verification, using the
+     service role key.
+   - Move the OTP out of the screen: real SMS is already wired
+     (`lib/sms.ts`, `app/api/otp/send/route.ts`). Once SMS is verified
+     working, remove the demo OTP display in `components/App.tsx`
+     (AuthScreen) — not before.
+5. After the swap, verify: sign up on a phone, log in on a laptop with
+   the same account, and confirm the same cases, hashes and tickets
+   appear. Then remove the browser-only warning from the Dashboard.
 
-## 3. Before launching to real customers
+## 3. Still needs Devdutt (no key, no account, no decision exists yet)
+
+- **Razorpay keys** (item 1) — for real payments and UPI Autopay.
+- **Supabase project** (item 2) — for a shared backend.
+- **MSG91 keys** — `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`,
+  `MSG91_SENDER_ID` (optional) — for real SMS OTP. Create an account
+  at msg91.com and get an approved OTP (DLT) template first.
+- **Image-search API key** — for face matching against the public
+  web. The scan today is name/handle/keyword based; the face SHA-256
+  hash cannot be searched anywhere, because no search engine indexes
+  by hash. No provider is chosen yet; Devdutt must decide which
+  image-search API to use and provide its key.
+- **herhonour.com** — buy on GoDaddy and connect in Vercel → Domains.
+- **Trademark check** — ipindia.gov.in (Class 42/45) before filing.
+
+## 4. Before launching to real customers
 
 - [ ] Razorpay test payment completes end to end, subscription becomes active
 - [ ] Supabase live, same account works on two devices

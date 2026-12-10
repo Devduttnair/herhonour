@@ -36,12 +36,17 @@ type CaseRow = State["cases"][number];
 type View = "home" | "dashboard" | "report" | "vault" | "alerts" | "cases" | "pricing" | "team" | "admin" | "agency" | "help" | "auth";
 
 const PLATFORMS = ["Google", "Instagram", "X", "Telegram", "Reddit", "YouTube", "Facebook", "Adult site", "Other website"];
+// Monitoring watches public sources only. "Adult site" stays a report
+// option (a woman reports a link she found), but it is not a watchable
+// platform in the picker: adult sites are checked through their public
+// search indexes, not through this list.
+const MONITOR_PLATFORMS = PLATFORMS.filter((p) => p !== "Adult site");
 export const FREE_SCAN_RULE = "First scan is FREE for every woman — one full scan, one time. After that, Suraksha Basic gives 1 scan per month, with manual help. Daily scan, instant alerts and auto takedown need Shield or Armour.";
-export const VERIFIED_FACE_LINE = "1 verified face photo + 1 video — we scan everywhere for that face";
+export const VERIFIED_FACE_LINE = "1 verified face photo + 1 video — to prove you are really you";
 const PLANS = [
-  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 verified face photo + 1 video — we scan everywhere for that face", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
-  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "1 verified face photo + 1 video — we scan everywhere for that face", "Weekly scan", "Instant alert", "5 takedowns per month"] },
-  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "1 verified face photo + 1 video — we scan everywhere for that face", "Daily 24x7 scan", "Unlimited takedown", "Priority support", "Legal help"] },
+  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 verified face photo + 1 video — to prove you are really you", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
+  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "1 verified face photo + 1 video — to prove you are really you", "Weekly scan of your name and handle", "Instant alert", "5 takedowns per month"] },
+  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "1 verified face photo + 1 video — to prove you are really you", "Daily 24x7 scan of your name and handle", "Unlimited takedown", "Priority support", "Legal help"] },
   { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["Everything in Armour", "Each artist: 1 verified face photo + 1 video", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
 ] as const;
 
@@ -175,7 +180,7 @@ function verificationLabel(s: string) {
 }
 
 // Identity verification: one verified face — 1 clear face photo + 1 short
-// face video in good light — is enough to scan everywhere for that face.
+// face video in good light — is enough to prove you are really you.
 // We verify you are really you, so no one can create a fake account in
 // another woman's name. Only a Verified user can run a monitoring scan
 // or open a takedown case. Verification is AUTOMATIC — if your live
@@ -207,7 +212,7 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
   return (
     <section className={cardCls}>
       <h2 className="flex items-center gap-2 text-xl font-bold"><BadgeCheck /> Get verified — one face is enough</h2>
-      <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — we scan everywhere for that face, for deepfake, morphed, leaked and real videos of you.</p>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — your verified face proves you are really you, so only you can scan and report in your name. The scan itself searches the public web for your name, handle and keywords, never by your face fingerprint.</p>
       <p className="mt-2 font-semibold">Status: <Chip>{verificationLabel(status)}</Chip></p>
       {status === "verified" && <p className="mt-2 font-semibold text-emerald-700">You are Verified. You can run monitoring scans and open takedown cases.</p>}
       {status !== "verified" && (
@@ -249,6 +254,81 @@ function draftFor(kind: string, c: CaseRow, profileName: string, phone: string):
   if (kind === "dmca") return `${head}\nDMCA TAKEDOWN NOTICE (17 U.S.C. 512)\n\nTo the designated copyright / abuse agent of ${c.platform}:\n\nI am the person depicted in, and hold rights in, the original work misused at the URL above. The material is ${c.contentType === "deepfake" ? "an artificially generated / morphed depiction of me" : "used without my authorisation"}.\n\nI have a good-faith belief that the use is not authorised by me, my agent, or the law. I declare, under penalty of perjury, that this notice is accurate and I am authorised to act.\n\nPlease remove or disable access to the material immediately, preserve uploader records for law enforcement, and confirm removal.\n\n${profileName}\n${phone}\nElectronic signature: ${profileName}`;
   if (kind === "google") return `${head}\nGOOGLE DE-INDEXING / REMOVAL REQUEST\n\nI request removal of the URL above from Google Search results. It contains non-consensual / morphed intimate imagery depicting me, shared without my consent.\n\n- I am the person depicted.\n- I did not consent to this content being created or shared.\n- The content is ${c.contentType}.\n\nPlease de-index this URL from Search and remove cached thumbnails. I have also reported the content to the host platform (${c.platform}).\n\n${profileName}\n${phone}`;
   return `${head}\nCYBERCRIME COMPLAINT DRAFT - for cybercrime.gov.in\n\nCategory: Women / Child related crime - non-consensual intimate image / morphed image\n\nI, ${profileName}, state that content depicting me has been uploaded without my consent at the URL above on ${c.platform}. ${c.contentType === "deepfake" ? "The content is a deepfake / morphed depiction of me." : ""}\n\nUploader public details: ${c.uploaderName || "Unknown"} ${c.uploaderProfileUrl}\n${c.description ? `Details: ${c.description}\n` : ""}\nI request:\n1. Immediate removal of the content.\n2. Identification of the uploader through a legal request to the platform for IP address, phone and email records.\n3. Action under the IT Act and applicable law.\n\nEvidence preserved: URL, date/time of capture and screenshot record in HerHonour case #${c.id}.\n\n${profileName}\n${phone}`;
+}
+
+// Real submission pages. The Google removal form and the cybercrime
+// portal are the same for every case; the platform page depends on the
+// case platform. Instagram and Facebook share Meta's NCII report page.
+// X's help centre could not be fetched from this workspace (domain
+// blocked), so its link is from knowledge and must be tapped once in
+// live QA; the rest were verified from the platforms' own help pages.
+const GOOGLE_REMOVAL_URL = "https://support.google.com/websearch/troubleshooter/3111061";
+const CYBERCRIME_URL = "https://cybercrime.gov.in";
+function platformReportPage(platform: string): { label: string; url: string } | null {
+  switch (platform) {
+    case "Instagram": return { label: "Instagram report page", url: "https://help.instagram.com/1769410010008691" };
+    case "Facebook": return { label: "Facebook and Instagram NCII report page", url: "https://www.meta.com/en-gb/help/policies/1437976901029950/" };
+    case "X": return { label: "X report page", url: "https://help.x.com/en/safety-and-security/report-abusive-behavior" };
+    case "YouTube": return { label: "YouTube report page", url: "https://support.google.com/youtube/answer/2802027" };
+    case "Reddit": return { label: "Reddit report page", url: "https://www.reddit.com/report" };
+    case "Telegram": return { label: "Telegram support page", url: "https://telegram.org/support" };
+    case "Google": return { label: "Google removal form", url: GOOGLE_REMOVAL_URL };
+    default: return null;
+  }
+}
+function submissionLinks(kind: string, platform: string): { label: string; url: string }[] {
+  const links: { label: string; url: string }[] = [];
+  const page = platformReportPage(platform);
+  if (kind === "google") {
+    links.push({ label: "Open Google removal form", url: GOOGLE_REMOVAL_URL });
+    if (page && page.url !== GOOGLE_REMOVAL_URL) links.push({ label: `Open ${page.label}`, url: page.url });
+  } else if (kind === "cyber") {
+    links.push({ label: "Open cybercrime.gov.in", url: CYBERCRIME_URL });
+    if (page) links.push({ label: `Open ${page.label}`, url: page.url });
+  } else {
+    if (page) links.push({ label: `Open ${page.label}`, url: page.url });
+    links.push({ label: "Open Google removal form", url: GOOGLE_REMOVAL_URL });
+  }
+  if (kind !== "cyber") links.push({ label: "Open cybercrime.gov.in", url: CYBERCRIME_URL });
+  return links;
+}
+// Email the IT Act / DMCA draft. No grievance-officer address is
+// invented: the user adds the platform's grievance officer address,
+// except Telegram, whose published abuse contact is abuse@telegram.org.
+function draftMailto(kind: string, c: CaseRow, draft: string): string | null {
+  if (kind !== "it" && kind !== "dmca") return null;
+  const to = c.platform === "Telegram" ? "abuse@telegram.org" : "";
+  const subject = `Takedown request - HerHonour case #${c.id} - ${c.platform}`;
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(draft)}`;
+}
+
+// Downloadable evidence record for a case: the preserved record, not
+// the original photo or video, only their records.
+function evidenceText(c: CaseRow, data: State): string {
+  const ev = data.evidence.filter((e) => e.caseId === c.id);
+  const events = data.events.filter((e) => e.caseId === c.id);
+  const lines = [
+    "HERHONOUR EVIDENCE RECORD",
+    `Case: HerHonour #${c.id}`,
+    `Reported by: ${data.profile.name} (${data.profile.phone})`,
+    `Verification status: ${verificationLabel(data.profile.verificationStatus ?? "not_verified")}`,
+    `Content URL: ${c.url}`,
+    `Platform: ${c.platform}`,
+    `Content type: ${contentTypeLabel(c.contentType)}`,
+    `Uploader (public): ${c.uploaderName || "Unknown"} ${c.uploaderProfileUrl}`,
+    `Date and time reported: ${fmtDate(c.createdAt)}`,
+    `Status: ${statusLabel(c.status)}`,
+    `Removal proof: ${c.proofNote || "Not recorded yet"}`,
+    "",
+    "PRESERVED EVIDENCE",
+    ...(ev.length ? ev.map((e) => `- ${e.url} | Captured: ${e.capturedAt || fmtDate(e.createdAt)}${e.screenshotName ? ` | Screenshot: ${e.screenshotName}` : ""}${e.screenshotHash ? ` | Screenshot hash: ${e.screenshotHash}` : ""}${e.notes ? ` | ${e.notes}` : ""}`) : ["- No evidence rows recorded yet."]),
+    "",
+    "CASE TIMELINE",
+    ...(events.length ? events.map((e) => `- ${fmtDate(e.createdAt)} - ${e.label}${e.note ? `: ${e.note}` : ""}`) : ["- No events recorded yet."]),
+    "",
+    "This file is the preserved record for this case: the URL, the date and time it was reported, the screenshot record and hash, and every case event. Keep it safe. It does not contain the original photo or video, only their records.",
+  ];
+  return lines.join("\n");
 }
 
 function AppInner({ initialView }: { initialView?: View }) {
@@ -347,7 +427,7 @@ function AppInner({ initialView }: { initialView?: View }) {
 function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () => void }) {
   const steps = [
     { icon: <Fingerprint />, title: "Verify your face — one photo, one video", text: "One clear face photo and one short face video in good light is enough. They are fingerprinted on your own phone, and we verify you are really you — so no one can open a fake account in another woman's name. The originals are never uploaded and never shown." },
-    { icon: <Eye />, title: "We watch for misuse", text: "Monitoring across Google, Instagram, X, Telegram public channels, Reddit and adult sites for your name, handle and keywords." },
+    { icon: <Eye />, title: "We watch for misuse", text: "Monitoring the public web for your name, handle and keywords: Bing and Google News, Reddit public search, public pages on Instagram, X, YouTube, Facebook and Telegram public channels, and the public search indexes of adult sites." },
     { icon: <BellRing />, title: "You confirm: Yes or No", text: "When something is found, you get an alert. Tap \"Yes, this is me\" and the takedown case opens at once. Tap \"No\" and it is dismissed." },
     { icon: <Scale />, title: "Removal and legal action", text: "Takedown under the IT Act and DMCA, Google de-indexing, evidence preservation, and a cybercrime complaint draft for cybercrime.gov.in." },
   ];
@@ -383,8 +463,9 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
             ))}
           </div>
           <div className="mt-8 flex flex-wrap gap-2" aria-label="Monitored platforms">
-            {["Google", "Instagram", "X", "Telegram public channels", "Reddit", "YouTube", "Facebook", "Adult sites"].map((p) => <Chip key={p} tone="bg-[var(--surface2)] text-[var(--text)]">{p}</Chip>)}
+            {["Google", "Instagram", "X", "Telegram public channels", "Reddit", "YouTube", "Facebook", "Adult sites (public search only)"].map((p) => <Chip key={p} tone="bg-[var(--surface2)] text-[var(--text)]">{p}</Chip>)}
           </div>
+          <p className="mt-4 max-w-3xl text-sm leading-relaxed text-[var(--dim)]">Adult sites are checked only through their public search indexes. We cannot search private WhatsApp groups, private Telegram groups, private accounts, or sites that block automated checks. If a source cannot be reached, the scan says so instead of pretending it searched. The scan searches by your name, handle and keywords, never by your face fingerprint.</p>
         </div>
       </section>
       <section className="mx-auto max-w-6xl px-4 py-10">
@@ -420,7 +501,8 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
         <h2 className="font-display mt-12 text-4xl font-bold">Questions, answered plainly</h2>
         <div className="mt-5 space-y-3">
           {[
-            ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored, so re-uploads can be recognised. Your original never leaves your phone and is never shown to anyone. One clear face photo and one short face video is enough — we scan everywhere for that one verified face."],
+            ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored, so re-uploads can be recognised. Your original never leaves your phone and is never shown to anyone. One clear face photo and one short face video is enough to prove you are really you. The scan searches the public web for your name, handle and keywords, never by your face fingerprint."],
+            ["Does the scan search by my face or my face fingerprint?", "No. Your face fingerprint (SHA-256 hash) is a fingerprint of your own file, and no search engine indexes by that hash, so it cannot be searched on the public web. The scan searches by your verified name, handle and keywords. Face matching against the public web needs a real image-search API key, which is not connected yet."],
             ["How fast must platforms remove morphed or intimate content in India?", "Under Rule 3(2)(b) of the IT Rules, 2021, when the woman depicted complains, the platform must remove or disable access within 24 hours. HerHonour's takedown draft cites this rule for you."],
             ["Can you give me the uploader's phone number or IP address?", "No one can legally hand that over directly. Police can obtain IP, phone and email from the platform through a legal request. We record the public details immediately, prepare the legal request, and track it with your cybercrime complaint."],
             ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield, Armour and Agency Armour members get monitoring and priority on paid plans."],
@@ -441,10 +523,18 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
 function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBack: () => void }) {
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [pin, setPin] = useState("");
-  const [accountType, setAccountType] = useState<"member" | "agency">("member");
-  const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [error, setError] = useState("");
+  // Plan chosen at signup. All four plans are shown: Suraksha Basic
+  // (free), Shield, Armour and Agency Armour. Agency Armour is the
+  // agency account type (up to 10 artists); the rest are member
+  // accounts. The chosen plan travels through the OTP flow and the
+  // account is created on it directly, no approval, exactly like
+  // choosing it from Pricing. Paid plans are recorded as payment
+  // pending until Razorpay is connected.
+  const [plan, setPlan] = useState<"free" | "shield" | "armour" | "agency">("free");
+  const accountType = plan === "agency" ? "agency" as const : "member" as const;
+  const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [smsSent, setSmsSent] = useState(false); const [error, setError] = useState("");
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType }), onSuccess: (r) => { setSentCode(r.code); setError(""); }, onError: fail });
+  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType, plan }), onSuccess: (r) => { setSentCode(r.code); setSmsSent(r.smsSent ?? false); setError(""); }, onError: fail });
   const verify = useMutation({ mutationFn: () => api.verifyOtp({ phone, code }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const login = useMutation({ mutationFn: () => api.login({ phone, pin }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const submit = (e: FormEvent) => {
@@ -463,28 +553,47 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
       </div>
       <div className="mt-6 grid grid-cols-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1" role="tablist" aria-label="Account">
         {(["signup", "login"] as const).map((m) => (
-          <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setSentCode(""); setError(""); }} className={`rounded-full py-2.5 font-bold ${mode === m ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}>{m === "signup" ? "Sign up" : "Log in"}</button>
+          <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setSentCode(""); setSmsSent(false); setError(""); }} className={`rounded-full py-2.5 font-bold ${mode === m ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}>{m === "signup" ? "Sign up" : "Log in"}</button>
         ))}
       </div>
       <form onSubmit={submit} className={`${cardCls} mt-5 space-y-4`}>
         {mode === "signup" && !sentCode && (<>
           <div><label className={labelCls} htmlFor="auth-name">Your name</label><input id="auth-name" {...FIELDS.requestOtp.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
-          <div><label className={labelCls} htmlFor="auth-type">I am joining as</label>
-            <select id="auth-type" className={inputCls} value={accountType} onChange={(e) => setAccountType(e.target.value as typeof accountType)}>
-              <option value="member">A woman — free Suraksha Basic</option>
-              <option value="agency">Agency (up to 10 artists)</option>
-            </select>
-            <p className="mt-1 text-sm text-[var(--dim)]">Choose any plan you want later from Pricing — Shield, Armour or Agency Armour. No questions, no approval needed.</p></div>
-          <PlanHelper />
+          <fieldset>
+            <legend className={labelCls}>Choose your plan</legend>
+            <div className="space-y-2" role="radiogroup" aria-label="Choose your plan">
+              {([
+                ["free", "Suraksha Basic", "Free forever", "Free protection for every woman."],
+                ["shield", "Shield", "Rs 599/month", "Weekly scan of your name and handle, instant alerts, 5 takedowns a month."],
+                ["armour", "Armour", "Rs 1,999/month", "Daily scan of your name and handle, unlimited takedowns, priority support and legal help."],
+                ["agency", "Agency Armour", "Rs 9,999/month", "Armour protection for 10 artists, one dashboard."],
+              ] as const).map(([id, planName, price, desc]) => (
+                <button key={id} type="button" role="radio" aria-checked={plan === id} onClick={() => setPlan(id)} className={`flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-left ${plan === id ? "border-[var(--accent)] bg-[var(--surface2)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
+                  <span><span className="block font-bold">{planName}</span><span className="block text-sm text-[var(--dim)]">{desc}</span></span>
+                  <span className="shrink-0 font-extrabold">{price}</span>
+                </button>
+              ))}
+            </div>
+            {plan !== "free" && <p className="mt-2 text-sm font-semibold text-[var(--dim)]">Paid plan: recorded as payment pending. There is no online payment yet, the HerHonour team confirms payment manually and will contact you.</p>}
+            <p className="mt-2 text-sm text-[var(--dim)]">You can change your plan any time from Pricing. No approval needed.</p>
+          </fieldset>
+          <PlanHelper onTake={(p) => setPlan(p)} />
         </>)}
         <div><label className={labelCls} htmlFor="auth-phone">Phone number</label><input id="auth-phone" {...FIELDS.requestOtp.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+91 …" /></div>
         {!(mode === "signup" && sentCode) && <div><label className={labelCls} htmlFor="auth-pin">{mode === "signup" ? "Create a PIN (4 or more digits)" : "Your PIN"}</label><input id="auth-pin" {...FIELDS.requestOtp.pin} className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} /></div>}
         {mode === "signup" && sentCode && (<>
-          <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
-            <p className="text-sm font-semibold text-[var(--dim)]">Your one-time verification code for this device</p>
-            <p className="mt-1 text-4xl font-extrabold tracking-[0.3em]">{sentCode}</p>
-            <p className="mt-1 text-sm text-[var(--dim)]">Enter it below to verify {phone}. It expires in 10 minutes.</p>
-          </div>
+          {smsSent ? (
+            <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
+              <p className="font-bold">We sent your verification code by SMS to {phone}.</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">Enter it below. It expires in 10 minutes.</p>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
+              <p className="text-sm font-semibold text-[var(--dim)]">Your one-time verification code for this device</p>
+              <p className="mt-1 text-4xl font-extrabold tracking-[0.3em]">{sentCode}</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">Enter it below to verify {phone}. It expires in 10 minutes.</p>
+            </div>
+          )}
           <div><label className={labelCls} htmlFor="auth-code">Verification code (OTP)</label><input id="auth-code" {...FIELDS.verifyOtp.code} className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" /></div>
         </>)}
         {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
@@ -644,7 +753,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
   const pick = async (f: File | null) => { setFile(f); setHash(""); if (f) { setBusy(true); setHash(await fileHash(f)); setBusy(false); if (!label) setLabel(f.name.replace(/\.[^.]+$/, "")); } };
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Your verified face</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">One verified face is enough. Register 1 clear face photo and 1 short face video — the fingerprint is created on your device, the originals are never uploaded and never shown. That one face is what we scan everywhere for: deepfake, morphed, leaked and real videos of you. We protect your dignity, not a pile of photos.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Your verified face</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">One verified face is enough. Register 1 clear face photo and 1 short face video — the fingerprint is created on your device, the originals are never uploaded and never shown. That one face proves you are really you, so only you can scan and report in your name. The scan searches the public web for your name, handle and keywords, never by your face fingerprint. We protect your dignity, not a pile of photos.</p></div>
       <VerificationForm data={data} refresh={refresh} say={say} />
       <section className={cardCls}>
         <h2 className="flex items-center gap-2 text-xl font-bold"><Fingerprint /> Register a fingerprint — 1 photo + 1 video</h2>
@@ -670,7 +779,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
       </section>
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Your registry ({data.hashes.length})</h2>
-        {data.hashes.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>Nothing registered yet. Add your one clear face photo and your one short face video — that is all we need to scan everywhere for you.</p>}
+        {data.hashes.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>Nothing registered yet. Add your one clear face photo and your one short face video — that is all we need to verify you and start your protection.</p>}
         {data.hashes.map((h) => (
           <article key={h.id} className={cardCls}>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -696,6 +805,7 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   const [keywords, setKeywords] = useState(data.profile.keywords);
   const [platforms, setPlatforms] = useState<string[]>(data.profile.platforms.split(",").filter(Boolean));
   const [scanMsg, setScanMsg] = useState("");
+  const [scanSources, setScanSources] = useState<{ reached: string[]; failed: string[] } | null>(null);
   const [confirmId, setConfirmId] = useState<number | null>(null);
   const save = useMutation({
     mutationFn: () => api.updateProfile({ sessionToken: sessionToken(), publicName, handle, country, keywords, platforms: platforms.join(",") }),
@@ -704,8 +814,8 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   });
   const scan = useMutation({
     mutationFn: () => api.runMonitoringScan({ sessionToken: sessionToken() }),
-    onSuccess: (r) => { refresh(); setScanMsg(`Scan complete. ${r.found ? `${r.found} new public mention${r.found === 1 ? "" : "s"} found for your review below.` : "No new public mentions found this time."}${r.weakFiltered ? ` ${r.weakFiltered} weak match${r.weakFiltered === 1 ? " was" : "es were"} hidden because they did not clearly mention you.` : ""}`); },
-    onError: (e) => setScanMsg(e instanceof Error ? e.message : String(e)),
+    onSuccess: (r) => { refresh(); setScanSources({ reached: r.sourcesReached ?? [], failed: r.sourcesFailed ?? [] }); setScanMsg(`Scan complete. ${r.found ? `${r.found} new public mention${r.found === 1 ? "" : "s"} found for your review below.` : "No new public mentions found this time."}${r.weakFiltered ? ` ${r.weakFiltered} weak match${r.weakFiltered === 1 ? " was" : "es were"} hidden because they did not clearly mention you.` : ""}`); },
+    onError: (e) => { setScanSources(null); setScanMsg(e instanceof Error ? e.message : String(e)); },
   });
   const respond = useMutation({
     mutationFn: (v: { alertId: number; decision: "confirmed" | "dismissed" }) => api.respondAlert({ sessionToken: sessionToken(), ...v }),
@@ -716,8 +826,12 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   const past = data.alerts.filter((a) => a.status !== "pending");
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Monitoring alerts</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">We scan the public web for your name, handle and keywords across Google, Instagram, X, Telegram public channels, Reddit and more. You decide on every alert: <strong>Yes, this is me</strong> opens a takedown case; <strong>No</strong> dismisses it.</p>
-      <p className="mt-3 max-w-3xl rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">{FREE_SCAN_RULE}</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Monitoring alerts</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">We scan the public web for your name, handle and keywords: Bing and Google News, Reddit public search, public pages on Instagram, X, YouTube, Facebook and Telegram public channels, and the public search indexes of adult sites. The scan searches by your name, handle and keywords, never by your face fingerprint. You decide on every alert: <strong>Yes, this is me</strong> opens a takedown case; <strong>No</strong> dismisses it.</p>
+      <p className="mt-3 max-w-3xl rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">{FREE_SCAN_RULE}</p>
+      <div className="mt-3 max-w-3xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed">
+        <p className="font-bold">What this scan can and cannot do</p>
+        <p className="mt-1 text-[var(--dim)]">It searches the public web only. It cannot search private WhatsApp groups, private Telegram groups, private accounts, or sites that block automated checks. After each scan we list exactly which sources were searched and which could not be reached. Face matching against the public web needs a real image-search API key, which is not connected yet.</p>
+      </div></div>
       <section className={cardCls}>
         <h2 className="text-xl font-bold">Who should we watch for?</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -727,10 +841,11 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
           <div><label className={labelCls} htmlFor="al-keywords">Extra keywords (comma separated)</label><input id="al-keywords" {...FIELDS.updateProfile.keywords} className={inputCls} value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="film name, stage name…" /></div>
         </div>
         <fieldset className="mt-4"><legend className={labelCls}>Platforms to watch</legend>
-          <div className="flex flex-wrap gap-2">{PLATFORMS.map((p) => {
+          <div className="flex flex-wrap gap-2">{MONITOR_PLATFORMS.map((p) => {
             const on = platforms.includes(p);
             return <button key={p} type="button" aria-pressed={on} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p) : [...platforms, p])} className={`rounded-full border px-3.5 py-2 text-sm font-bold ${on ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>{p}</button>;
           })}</div>
+          <p className="mt-2 text-sm text-[var(--dim)]">Adult sites are checked through their public search indexes, not through this list.</p>
         </fieldset>
         <div className="mt-5 flex flex-wrap gap-3">
           <button type="button" className={btnGhost} disabled={save.isPending} onClick={() => save.mutate()}>Save settings</button>
@@ -738,6 +853,12 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
         </div>
         {data.profile.verificationStatus !== "verified" && <p className="mt-3 rounded-xl bg-[var(--surface2)] px-3 py-2 text-sm font-semibold">Only Verified women can run a monitoring scan — get verified first from Your Verified Face.</p>}
         {scanMsg && <p className="mt-3 rounded-xl bg-[var(--surface2)] px-3 py-2 font-semibold" role="status">{scanMsg}</p>}
+        {scanSources && (
+          <div className="mt-3 rounded-xl bg-[var(--surface2)] px-3 py-2 text-sm leading-relaxed" role="status">
+            <p><strong>Searched:</strong> {scanSources.reached.length ? scanSources.reached.join(", ") : "No source could be reached."}</p>
+            {scanSources.failed.length > 0 && <p className="mt-1"><strong>Could not be reached:</strong> {scanSources.failed.join(", ")}. These were not searched, and the scan does not pretend they were.</p>}
+          </div>
+        )}
       </section>
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Waiting for your decision ({pending.length})</h2>
@@ -802,6 +923,8 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
   const [legalStatus, setLegalStatus] = useState(c.legalStatus);
   const [note, setNote] = useState("");
   const [draftKind, setDraftKind] = useState("it");
+  const [copiedKind, setCopiedKind] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState("");
   const [evUrl, setEvUrl] = useState(""); const [evNotes, setEvNotes] = useState("");
   const ev = data.evidence.filter((e) => e.caseId === c.id);
   const events = data.events.filter((e) => e.caseId === c.id);
@@ -817,6 +940,8 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
   const draft = draftFor(draftKind, c, data.profile.name, data.profile.phone);
+  const mailto = draftMailto(draftKind, c, draft);
+  const links = submissionLinks(draftKind, c.platform);
   const steps = ["submitted", "in_review", "removed"];
   const stepIdx = steps.indexOf(c.status);
   return (
@@ -862,13 +987,24 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
             <label className="sr-only" htmlFor={`draft-${c.id}`}>Draft text</label>
             <textarea id={`draft-${c.id}`} className={`${inputCls} mt-3 font-mono text-sm`} rows={12} readOnly value={draft} />
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className={btnPrimary} onClick={async () => { await navigator.clipboard.writeText(draft); say("Draft copied. Paste it into the platform grievance form or email."); }}><Copy size={16} /> Copy draft</button>
+              <button type="button" className={btnPrimary} onClick={async () => { await navigator.clipboard.writeText(draft); setCopiedKind(draftKind); say("Draft copied. Paste it into the platform grievance form or email."); window.setTimeout(() => setCopiedKind((k) => (k === draftKind ? null : k)), 3000); }}>{copiedKind === draftKind ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy draft</>}</button>
               <button type="button" className={btnGhost} onClick={() => downloadText(`herhonour-case-${c.id}-${draftKind}.txt`, draft)}><Download size={16} /> Download</button>
+              {mailto && <a className={btnGhost} href={mailto}>Email this draft</a>}
               {draftKind === "cyber" && <span className="self-center text-sm font-semibold text-[var(--dim)]">File it at cybercrime.gov.in → Report Women/Child Related Crime</span>}
             </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {links.map((l) => (
+                <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className={btnGhost}>{l.label} ↗</a>
+              ))}
+            </div>
+            <p className="mt-2 text-sm text-[var(--dim)]">HerHonour drafts the complaint and opens the real submission page for you. The platform itself decides on removal; this app does not file it for you.</p>
           </section>
           <section>
             <h3 className="font-display text-2xl font-bold">Preserved evidence ({ev.length})</h3>
+            <div className="mt-3">
+              <button type="button" className={btnGhost} onClick={() => { downloadText(`herhonour-evidence-case-${c.id}.txt`, evidenceText(c, data)); say("Evidence file downloaded."); }}><Download size={16} /> Download evidence file</button>
+              <p className="mt-2 text-sm text-[var(--dim)]">A timestamped record for this case: URL, platform, uploader public details, date and time reported, screenshot name and hash, all case events and verification status.</p>
+            </div>
             <div className="mt-3 space-y-2">
               {ev.map((e) => (
                 <div key={e.id} className="rounded-2xl border border-[var(--border)] px-4 py-3 text-sm">
@@ -893,7 +1029,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
                 ))}
               </ol>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); update.mutate(); }} className="space-y-3 rounded-2xl border border-[var(--border)] p-4">
+            <form onSubmit={(e) => { e.preventDefault(); if (status === "removed" && !proofNote.trim()) { setUpdateError("Proof of removal is required to mark a case Removed. Add a link or a note showing the platform confirmed removal."); return; } setUpdateError(""); update.mutate(); }} className="space-y-3 rounded-2xl border border-[var(--border)] p-4">
               <h3 className="font-bold">Update this case</h3>
               <div><label className={labelCls} htmlFor={`st-${c.id}`}>Status</label>
                 <select id={`st-${c.id}`} className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as "submitted" | "in_review" | "removed" | "rejected")}>
@@ -903,8 +1039,9 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
                 <select id={`legal-${c.id}`} className={inputCls} value={legalStatus} onChange={(e) => setLegalStatus(e.target.value as "none" | "requested" | "filed" | "received")}>
                   <option value="none">Not started</option><option value="requested">Requested</option><option value="filed">Filed with police</option><option value="received">Received from platform</option>
                 </select></div>
-              <div><label className={labelCls} htmlFor={`proof-${c.id}`}>Removal proof / confirmation</label><textarea id={`proof-${c.id}`} {...FIELDS.updateCase.proofNote} className={inputCls} rows={2} value={proofNote} onChange={(e) => setProofNote(e.target.value)} placeholder="Platform confirmed removal on…" /></div>
+              <div><label className={labelCls} htmlFor={`proof-${c.id}`}>{status === "removed" ? "Proof of removal - link or note, required" : "Removal proof / confirmation"}</label><textarea id={`proof-${c.id}`} {...FIELDS.updateCase.proofNote} className={inputCls} rows={2} value={proofNote} onChange={(e) => setProofNote(e.target.value)} placeholder="Platform confirmed removal on…" /></div>
               <div><label className={labelCls} htmlFor={`note-${c.id}`}>Timeline note</label><input id={`note-${c.id}`} {...FIELDS.updateCase.note} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Grievance officer replied…" /></div>
+              {updateError && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{updateError}</p>}
               <button type="submit" className={`${btnPrimary} w-full`} disabled={update.isPending}>Save case update</button>
             </form>
           </section>

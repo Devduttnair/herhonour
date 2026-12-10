@@ -15,8 +15,12 @@
 // this file is the one to swap for real server calls; the UI in
 // components/App.tsx does not change.
 
+import { PLAN_AMOUNTS } from "./plans";
+
 const DB_KEY = "herhonour-db-v2";
-const PLANS: Record<string, number> = { free: 0, shield: 599, armour: 1999, agency: 9999, emergency: 1999 };
+// Plan prices live in lib/plans.ts (single source of truth shared with
+// the Razorpay server routes). Never change prices without Devdutt.
+const PLANS: Record<string, number> = PLAN_AMOUNTS;
 // Migration only: old plan ids from before the 2026-12-09 pricing change.
 // Creator -> Shield, Star -> Armour. Old ids must never be shown to users again.
 const LEGACY_PLANS: Record<string, string> = { creator: "shield", star: "armour" };
@@ -43,7 +47,7 @@ type VerificationRow = {
   proofType: string; proofLink: string; photoHash: string; videoHash: string;
   reason: string; createdAt: string; updatedAt: string;
 };
-type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; code: string; expiresAt: string; createdAt: string };
+type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; plan: string; code: string; expiresAt: string; createdAt: string };
 type HashRow = { id: number; profileId: number; label: string; fileName: string; fileType: string; fileSize: number; sha256: string; status: "active" | "revoked"; createdAt: string };
 type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string };
 type EvidenceRow = { id: number; caseId: number; url: string; capturedAt: string; screenshotName: string; screenshotHash: string; notes: string; createdAt: string };
@@ -174,7 +178,7 @@ function needStr(value: string, min: number, max: number, label: string): string
 }
 
 export const api = {
-  async requestOtp(args: { name: string; phone: string; pin: string; accountType: "member" | "agency" }) {
+  async requestOtp(args: { name: string; phone: string; pin: string; accountType: "member" | "agency"; plan?: string }) {
     const db = loadDB();
     const name = needStr(args.name, 2, 80, "Name");
     const phone = needStr(args.phone, 7, 20, "Phone number");
@@ -182,13 +186,31 @@ export const api = {
     if (db.profiles.some((p) => p.phone === phone)) {
       throw new Error("This phone number already has an account. Please log in.");
     }
+    // Plan chosen at signup (Suraksha Basic, Shield, Armour or Agency
+    // Armour). It travels with the OTP request so verifyOtp creates the
+    // account on that plan directly, exactly like choosing a plan from
+    // Pricing. Paid plans are recorded as payment pending until
+    // Razorpay is connected.
+    const plan = ["free", "shield", "armour", "agency"].includes(args.plan ?? "") ? (args.plan as string) : "free";
     const code = String(Math.floor(100000 + Math.random() * 900000));
     db.otpRequests.push({
       id: nextId(db, "otp"), name, phone, pinHash: await sha(pin), accountType: args.accountType,
-      code, expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), createdAt: nowISO(),
+      plan, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), createdAt: nowISO(),
     });
     saveDB(db);
-    return { code, phone };
+    // Real SMS when configured (MSG91, see lib/sms.ts). When it is not
+    // configured the server answers sms_not_configured and the demo OTP
+    // stays on screen; nothing is removed until real SMS works.
+    let smsSent = false;
+    try {
+      const res = await fetch("/api/otp/send", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ phone, code }),
+      });
+      const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
+      smsSent = res.ok && data?.sent === true;
+    } catch { smsSent = false; }
+    return { code, phone, smsSent };
   },
 
   async verifyOtp(args: { phone: string; code: string }) {
@@ -201,9 +223,13 @@ export const api = {
     if (new Date(req.expiresAt).getTime() < Date.now()) throw new Error("That code has expired. Please request a new one.");
     const isFirst = db.profiles.length === 0;
     const accountType = isFirst ? "admin" as const : req.accountType;
-    // Everyone starts on Suraksha Basic. Any plan can be chosen directly
-    // from Pricing afterwards — no questions, no approval.
-    const plan: PlanId = "free";
+    // Plan chosen at signup travels with the OTP request. Everyone
+    // starts on Suraksha Basic unless they chose Shield, Armour or
+    // Agency Armour at signup: the chosen plan is set directly, no
+    // approval, exactly like choosing it from Pricing. A paid plan is
+    // recorded as payment pending until Razorpay is connected.
+    const chosenPlan = migratePlanId((req as { plan?: string }).plan ?? "free");
+    const plan: PlanId = (["free", "shield", "armour", "agency"].includes(chosenPlan) ? chosenPlan : "free") as PlanId;
     const p: Profile = {
       id: nextId(db, "profile"), name: req.name, phone: req.phone, pinHash: req.pinHash,
       accountType, plan,
@@ -214,7 +240,7 @@ export const api = {
     db.profiles.push(p);
     db.subscriptions.push({
       id: nextId(db, "sub"), profileId: p.id, plan: p.plan, amount: PLANS[p.plan] ?? 0,
-      status: p.plan === "free" ? "active" : "pending_payment", note: "Account created", createdAt: nowISO(),
+      status: p.plan === "free" ? "active" : "pending_payment", note: p.plan === "free" ? "Account created" : "Plan chosen at signup, payment pending", createdAt: nowISO(),
     });
     saveDB(db);
     const sessionToken = await createSession(db, p.id);
@@ -280,11 +306,13 @@ export const api = {
   },
 
   // Identity verification — AUTOMATIC, no admin approval: one verified
-  // face (1 clear photo + 1 short live video) is enough to scan
-  // everywhere for that face. If the live photo, live video and proof
-  // are all present and the proof link looks valid, the woman is
-  // Verified instantly. Only a Verified user can run a monitoring scan
-  // or open a takedown case.
+  // face (1 clear photo + 1 short live video) proves the woman is
+  // really her. If the live photo, live video and proof are all
+  // present and the proof link looks valid, the woman is Verified
+  // instantly. Only a Verified user can run a monitoring scan or open
+  // a takedown case. The scan itself searches by name, handle and
+  // keywords, never by face fingerprint: no search engine indexes by
+  // a SHA-256 hash.
   async submitVerification(args: { sessionToken: string; proofType: string; proofLink: string; photoHash: string; videoHash: string }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
@@ -400,8 +428,15 @@ export const api = {
     const c = db.cases.find((x) => x.id === args.caseId);
     if (!c) throw new Error("Case not found.");
     if (c.profileId !== me.id && me.accountType !== "admin") throw new Error("You cannot update this case.");
+    // Removed means removed: only with proof. A case must never be
+    // marked Removed without a removal proof (link or note), or the
+    // "Links removed" count would be a claim with no evidence behind it.
+    const proof = (args.proofNote ?? "").trim();
+    if (args.status === "removed" && !proof) {
+      throw new Error("Add proof of removal first — a link or a note showing the platform confirmed removal. A case cannot be marked Removed without proof.");
+    }
     c.status = args.status;
-    c.proofNote = (args.proofNote ?? "").trim().slice(0, 1000);
+    c.proofNote = proof.slice(0, 1000);
     c.legalStatus = args.legalStatus;
     c.updatedAt = nowISO();
     const label = args.status === "in_review" ? "In Review" : args.status === "removed" ? "Removed" : args.status === "rejected" ? "Rejected by platform" : "Submitted";
@@ -447,7 +482,14 @@ export const api = {
       body: JSON.stringify({ terms: uniqueTerms }),
     });
     if (!res.ok) throw new Error("The public-web scan could not be reached right now. Please try again in a moment.");
-    const data = (await res.json()) as { results?: { title: string; url: string; source: string; snippet: string }[]; weakFiltered?: number };
+    const data = (await res.json()) as {
+      results?: { title: string; url: string; source: string; snippet: string }[];
+      weakFiltered?: number; sourcesReached?: string[]; sourcesFailed?: string[];
+    };
+    // The scan searches by verified name, handle and keywords only.
+    // It does NOT search by face fingerprint: no search engine indexes
+    // by a SHA-256 hash, so the hash can never be a search term. Face
+    // matching against the public web needs a real image-search API key.
     const seen = new Set(db.alerts.filter((a) => a.profileId === me.id).map((a) => a.url));
     let found = 0;
     for (const r of (data.results ?? []).slice(0, 24)) {
@@ -460,7 +502,7 @@ export const api = {
       found += 1;
     }
     saveDB(db);
-    return { found, weakFiltered: data.weakFiltered ?? 0, queries };
+    return { found, weakFiltered: data.weakFiltered ?? 0, queries, sourcesReached: data.sourcesReached ?? [], sourcesFailed: data.sourcesFailed ?? [] };
   },
 
   async respondAlert(args: { sessionToken: string; alertId: number; decision: "confirmed" | "dismissed" }) {

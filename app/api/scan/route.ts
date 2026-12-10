@@ -6,18 +6,50 @@
 // handle / keywords), up to 8 results each. Only public results are
 // returned; nothing private is ever searched.
 //
-// ADAPTATION: there is no keyless search API. The route tries, in
-// parallel for each term, four public sources and takes the first that
-// returns results: Bing result pages, Bing RSS, Google News RSS and
-// DuckDuckGo Lite/HTML. Search engines serve bot challenges to
-// datacentre IPs (DuckDuckGo always does; Bing sometimes does), so a
-// source that answers with a challenge page counts as failed, not as
-// "no results". If every source fails for every term the route answers
-// 502 and the app shows "scan could not be reached" instead of
+// COVERAGE (Dec 2026, expanded at Devdutt's "search everywhere" request):
+// every public source reachable without a key or login is attempted in
+// parallel for each term, and the route reports which sources were
+// actually reached and which failed, so the app never claims a source
+// was searched when it was not:
+//   - Bing result pages and Bing RSS (general web)
+//   - Google News RSS
+//   - DuckDuckGo Lite
+//   - Reddit public JSON search (no auth)
+//   - Site-restricted Bing queries: site:instagram.com, site:x.com,
+//     site:youtube.com, site:facebook.com, site:t.me (Telegram public
+//     channels only). Instagram, X, YouTube and Facebook have no public
+//     search API and need a login for their own search, so web search
+//     over their indexed public pages is the only keyless route.
+//   - YouTube's own public search page (attempted; usually bot-blocked)
+//   - Adult sites ONLY through their public search indexes: Eporner
+//     public API (verified working) and Pornhub webmasters search
+//     (attempted; returns a block page from India-based IPs, so it
+//     usually counts as failed here and may work from other regions).
+//     Adult results are sanitised: the alert shows only a neutral
+//     "Possible match on <host>" title and the real URL, never the
+//     video title or snippet, so no explicit content ever enters an
+//     alert, the API response, the code or a report.
+//
+// HARD LIMITS, stated plainly in the app too: no source can search
+// private WhatsApp groups, private Telegram groups, private accounts,
+// or sites that block automated checks. A source that answers with a
+// challenge page, a login wall or a non-OK status counts as FAILED,
+// not as "no results". If every source fails for every term the route
+// answers 502 and the app shows "scan could not be reached" instead of
 // pretending there are no mentions.
+//
+// FACE HASH: the verified face SHA-256 hash is a fingerprint of the
+// user's own file. No search engine indexes by that hash, so the scan
+// CANNOT search by face. The scan searches by verified name, handle
+// and keywords only. Face matching against the public web needs a
+// real image-search API key, which is not connected yet.
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+const FETCH_MS = 6000;
 
 type SearchResult = { title: string; url: string; source: string; snippet: string };
+// Internal result: adult results carry the real title only so the
+// relevance check can use it; the public title is neutralised later.
+type RawResult = SearchResult & { adult?: boolean };
 
 function decodeEntities(s: string): string {
   return s
@@ -66,9 +98,9 @@ function cleanBingUrl(raw: string): string {
   }
 }
 
-function parseBing(html: string): SearchResult[] | null {
+function parseBing(html: string): RawResult[] | null {
   if (isChallenge(html)) return null;
-  const out: SearchResult[] = [];
+  const out: RawResult[] = [];
   const re = /<h2><a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a><\/h2>/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null && out.length < 8) {
@@ -97,9 +129,9 @@ function cleanDdgUrl(raw: string): string {
   }
 }
 
-function parseDdg(html: string): SearchResult[] | null {
+function parseDdg(html: string): RawResult[] | null {
   if (isChallenge(html)) return null;
-  const out: SearchResult[] = [];
+  const out: RawResult[] = [];
   const linkRe = /<a[^>]*class="(?:result-link|result__a)"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
   let m: RegExpExecArray | null;
   while ((m = linkRe.exec(html)) !== null && out.length < 8) {
@@ -115,8 +147,8 @@ function parseDdg(html: string): SearchResult[] | null {
   return out;
 }
 
-function parseRss(xml: string): SearchResult[] {
-  const out: SearchResult[] = [];
+function parseRss(xml: string): RawResult[] {
+  const out: RawResult[] = [];
   const itemRe = /<item>([\s\S]*?)<\/item>/g;
   let m: RegExpExecArray | null;
   while ((m = itemRe.exec(xml)) !== null && out.length < 8) {
@@ -138,17 +170,29 @@ function parseRss(xml: string): SearchResult[] {
   return out;
 }
 
-async function fetchText(url: string): Promise<string | null> {
+async function fetchOk(url: string, accept: string): Promise<Response | null> {
   try {
     const res = await fetch(url, {
-      headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml,application/rss+xml,application/xml" },
-      signal: AbortSignal.timeout(7000),
+      headers: { "User-Agent": UA, Accept: accept },
+      signal: AbortSignal.timeout(FETCH_MS),
     });
     if (!res.ok) return null;
-    return res.text();
+    return res;
   } catch {
     return null;
   }
+}
+
+async function fetchText(url: string): Promise<string | null> {
+  const res = await fetchOk(url, "text/html,application/xhtml+xml,application/rss+xml,application/xml");
+  if (!res) return null;
+  try { return await res.text(); } catch { return null; }
+}
+
+async function fetchJson(url: string): Promise<unknown> {
+  const res = await fetchOk(url, "application/json");
+  if (!res) return null;
+  try { return await res.json(); } catch { return null; }
 }
 
 // QA fix (Dec 2026): the scan used to return every page that mentioned a
@@ -163,7 +207,7 @@ function tokensOf(text: string): string[] {
   return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 }
 
-function isStrong(result: SearchResult, term: string): boolean {
+function isStrong(result: RawResult, term: string): boolean {
   const hay = `${result.title} ${result.snippet}`.toLowerCase();
   const clean = term.replace(/^@+/, "").trim().toLowerCase();
   if (!clean) return false;
@@ -179,34 +223,161 @@ function isStrong(result: SearchResult, term: string): boolean {
   return false;
 }
 
-async function searchTerm(term: string): Promise<{ results: SearchResult[]; weakFiltered: number; failed: boolean }> {
+// Adult-index results are sanitised before they leave the server: the
+// alert shows only a neutral title and the real URL, never the video
+// title or snippet, so no explicit content ever enters an alert, the
+// API response, the code or a report.
+function toPublic(r: RawResult): SearchResult {
+  if (!r.adult) return { title: r.title, url: r.url, source: r.source, snippet: r.snippet };
+  return { title: `Possible match on ${hostOf(r.url) || "adult site"}`, url: r.url, source: r.source, snippet: "" };
+}
+
+// Reddit public JSON search, no auth. Often 429/403 to datacentre IPs;
+// that counts as failed, not as "no results".
+async function fetchReddit(clean: string): Promise<RawResult[] | null> {
+  const j = await fetchJson(`https://www.reddit.com/search.json?q=${encodeURIComponent(`"${clean}"`)}&sort=relevance&limit=8`);
+  const children = (j as { data?: { children?: unknown[] } } | null)?.data?.children;
+  if (!Array.isArray(children)) return null;
+  const out: RawResult[] = [];
+  for (const ch of children) {
+    const d = (ch as { data?: Record<string, unknown> } | null)?.data;
+    if (!d || typeof d.title !== "string" || typeof d.permalink !== "string") continue;
+    out.push({
+      title: d.title,
+      url: `https://www.reddit.com${d.permalink}`,
+      source: typeof d.subreddit === "string" && d.subreddit ? `Reddit r/${d.subreddit}` : "Reddit",
+      snippet: typeof d.selftext === "string" ? d.selftext.slice(0, 500) : "",
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+// YouTube's own public search page. It usually serves a consent or
+// bot-check page to datacentre IPs, so "no videoRenderer markers" is
+// treated as failed, not as "no results".
+async function fetchYouTube(clean: string): Promise<RawResult[] | null> {
+  const html = await fetchText(`https://www.youtube.com/results?search_query=${encodeURIComponent(`"${clean}"`)}`);
+  if (html === null || !html.includes("videoRenderer")) return null;
+  const out: RawResult[] = [];
+  const idRe = /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"/g;
+  let m: RegExpExecArray | null;
+  while ((m = idRe.exec(html)) !== null && out.length < 8) {
+    const id = m[1];
+    const rest = html.slice(m.index, m.index + 4000);
+    const titleMatch = rest.match(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/);
+    let title = "";
+    if (titleMatch) {
+      try { title = JSON.parse(`"${titleMatch[1]}"`) as string; } catch { title = ""; }
+    }
+    if (!title) continue;
+    out.push({ title, url: `https://www.youtube.com/watch?v=${id}`, source: "youtube.com", snippet: "" });
+  }
+  return out;
+}
+
+// Adult public search indexes. These are keyword indexes, so the term
+// is sent unquoted. Results are sanitised (see toPublic) before they
+// leave the server.
+// Eporner public API (no key): verified working Dec 2026, returns
+// { total_count, videos: [{ title, url, ... }] }.
+async function fetchEporner(clean: string): Promise<RawResult[] | null> {
+  const j = await fetchJson(`https://www.eporner.com/api/v2/video/search/?query=${encodeURIComponent(clean)}&per_page=10&page=1&format=json&order=latest`);
+  const vids = (j as { videos?: unknown[] } | null)?.videos;
+  if (!Array.isArray(vids)) return null;
+  const out: RawResult[] = [];
+  for (const v of vids) {
+    const rec = v as Record<string, unknown> | null;
+    if (!rec || typeof rec.title !== "string" || typeof rec.url !== "string") continue;
+    if (!/^https?:\/\//.test(rec.url)) continue;
+    out.push({ title: rec.title, url: rec.url, source: "eporner.com", snippet: "", adult: true });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+// Pornhub webmasters search (no key, documented public endpoint).
+// From India-based IPs it returns a block page instead of JSON, so a
+// non-JSON answer counts as failed here; it may work from other
+// regions, and the route reports that honestly per scan.
+async function fetchPornhub(clean: string): Promise<RawResult[] | null> {
+  const res = await fetchOk(`https://www.pornhub.com/webmasters/search?search=${encodeURIComponent(clean)}`, "application/json");
+  if (!res) return null;
+  let j: unknown;
+  try { j = await res.json(); } catch { return null; }
+  const vids = (j as { videos?: unknown[] } | null)?.videos;
+  if (!Array.isArray(vids)) return null;
+  const out: RawResult[] = [];
+  for (const v of vids) {
+    const rec = v as Record<string, unknown> | null;
+    if (!rec || typeof rec.title !== "string" || typeof rec.url !== "string") continue;
+    if (!/^https?:\/\//.test(rec.url)) continue;
+    out.push({ title: rec.title, url: rec.url, source: "pornhub.com", snippet: "", adult: true });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+// Public pages on Instagram, X, YouTube, Facebook and Telegram public
+// channels, found through Bing's site-restricted search. These
+// platforms have no public search API and need a login for their own
+// search, so this is the only keyless route to their indexed public
+// pages.
+const SITE_SEARCHES = [
+  { label: "Instagram public pages (web search)", site: "instagram.com" },
+  { label: "X public posts (web search)", site: "x.com" },
+  { label: "YouTube public pages (web search)", site: "youtube.com" },
+  { label: "Facebook public pages (web search)", site: "facebook.com" },
+  { label: "Telegram public channels (web search)", site: "t.me" },
+];
+
+type TermScan = { results: SearchResult[]; weakFiltered: number; failed: boolean; sourcesReached: string[]; sourcesFailed: string[] };
+
+async function searchTerm(term: string): Promise<TermScan> {
   // A social handle is searched as its username: the leading "@" is not
   // part of the name, and quoting "@handle" makes engines return pages
   // about the "@" symbol itself.
   const clean = term.replace(/^@+/, "").trim();
-  if (!clean) return { results: [], weakFiltered: 0, failed: false };
+  if (!clean) return { results: [], weakFiltered: 0, failed: false, sourcesReached: [], sourcesFailed: [] };
   const q = `"${clean}"`;
-  const attempts = await Promise.allSettled([
-    (async () => { const h = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q)); return h === null ? null : parseBing(h); })(),
-    (async () => { const x = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&format=rss"); return x === null ? null : parseRss(x); })(),
-    (async () => { const x = await fetchText("https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-IN&gl=IN&ceid=IN:en"); return x === null ? null : parseRss(x); })(),
-    (async () => { const h = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q)); return h === null ? null : parseDdg(h); })(),
-  ]);
-  let anySourceOk = false;
-  const weakUrls = new Set<string>();
-  for (const a of attempts) {
-    if (a.status === "fulfilled" && a.value !== null) {
-      anySourceOk = true;
-      if (a.value.length) {
-        const strong = a.value.filter((r) => isStrong(r, clean));
-        for (const r of a.value) if (!strong.includes(r)) weakUrls.add(r.url);
-        if (strong.length) return { results: strong, weakFiltered: weakUrls.size, failed: false };
-      }
+  const attempts: { label: string; run: () => Promise<RawResult[] | null> }[] = [
+    { label: "Bing web search", run: async () => { const h = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q)); return h === null ? null : parseBing(h); } },
+    { label: "Bing web search (RSS)", run: async () => { const x = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&format=rss"); return x === null ? null : parseRss(x); } },
+    { label: "Google News", run: async () => { const x = await fetchText("https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-IN&gl=IN&ceid=IN:en"); return x === null ? null : parseRss(x); } },
+    { label: "DuckDuckGo", run: async () => { const h = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q)); return h === null ? null : parseDdg(h); } },
+    { label: "Reddit public search", run: () => fetchReddit(clean) },
+    ...SITE_SEARCHES.map((s) => ({
+      label: s.label,
+      run: async () => { const h = await fetchText("https://www.bing.com/search?q=" + encodeURIComponent(`site:${s.site} ${q}`)); return h === null ? null : parseBing(h); },
+    })),
+    { label: "YouTube search", run: () => fetchYouTube(clean) },
+    { label: "Eporner public search", run: () => fetchEporner(clean) },
+    { label: "Pornhub public search", run: () => fetchPornhub(clean) },
+  ];
+  const settled = await Promise.allSettled(attempts.map((a) => a.run()));
+  const sourcesReached: string[] = [];
+  const sourcesFailed: string[] = [];
+  const strong: RawResult[] = [];
+  let weakFiltered = 0;
+  settled.forEach((s, i) => {
+    const label = attempts[i].label;
+    if (s.status === "fulfilled" && s.value !== null) {
+      sourcesReached.push(label);
+      const strongHere = s.value.filter((r) => isStrong(r, clean));
+      weakFiltered += s.value.length - strongHere.length;
+      strong.push(...strongHere);
+    } else {
+      sourcesFailed.push(label);
     }
+  });
+  const seen = new Set<string>();
+  const results: SearchResult[] = [];
+  for (const r of strong) {
+    if (seen.has(r.url)) continue;
+    seen.add(r.url);
+    results.push(toPublic(r));
   }
-  // No source returned a clearly relevant result. If at least one source
-  // answered cleanly, that is a genuine "no mentions"; otherwise blocked.
-  return { results: [], weakFiltered: weakUrls.size, failed: !anySourceOk };
+  return { results, weakFiltered, failed: sourcesReached.length === 0, sourcesReached, sourcesFailed };
 }
 
 export async function POST(req: Request) {
@@ -220,11 +391,15 @@ export async function POST(req: Request) {
   const perTerm = await Promise.all(terms.map(searchTerm));
   const results: SearchResult[] = [];
   const seen = new Set<string>();
+  const reached = new Set<string>();
+  const failed = new Set<string>();
   let allFailed = terms.length > 0;
   let weakFiltered = 0;
   for (const t of perTerm) {
     if (!t.failed) allFailed = false;
     weakFiltered += t.weakFiltered;
+    for (const s of t.sourcesReached) reached.add(s);
+    for (const s of t.sourcesFailed) failed.add(s);
     for (const r of t.results) {
       if (seen.has(r.url)) continue;
       seen.add(r.url);
@@ -237,5 +412,10 @@ export async function POST(req: Request) {
       { status: 502 },
     );
   }
-  return Response.json({ results, weakFiltered });
+  return Response.json({
+    results,
+    weakFiltered,
+    sourcesReached: [...reached],
+    sourcesFailed: [...failed].filter((s) => !reached.has(s)),
+  });
 }
