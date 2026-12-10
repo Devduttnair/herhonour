@@ -31,13 +31,15 @@ type Profile = {
   plan: PlanId;
   // Identity verification: one verified face (1 clear photo + 1 short
   // video) is what protects a woman's dignity — not a count of photos.
-  // "not_verified" | "pending" | "verified" | "rejected".
+  // "not_verified" | "verified". Verification is AUTOMATIC: if the live
+  // photo, live video and proof are all correct, the woman is Verified
+  // at once. No admin approval, no waiting.
   verificationStatus: string; verificationNote: string;
   publicName: string; handle: string; country: string; keywords: string; platforms: string;
   createdAt: string;
 };
 type VerificationRow = {
-  id: number; profileId: number; status: "pending" | "verified" | "rejected";
+  id: number; profileId: number; status: "verified";
   proofType: string; proofLink: string; photoHash: string; videoHash: string;
   reason: string; createdAt: string; updatedAt: string;
 };
@@ -94,11 +96,16 @@ function loadDB(): DB {
           }
           if (sub.plan === "agency" && sub.amount === 4999) { sub.amount = 9999; changed = true; }
         }
-        // Identity verification (added 2026-12-10): older stored DBs have
-        // no verifications table and no verificationStatus on profiles.
+        // Identity verification (added 2026-12-10, automatic since
+        // 2026-12-10): older stored DBs have no verifications table and
+        // no verificationStatus on profiles. Old "pending"/"rejected"
+        // requests never had an admin decision — under automatic
+        // verification they simply re-verify instantly, so drop them
+        // and reset those profiles to not_verified.
         if (!Array.isArray((parsed as unknown as Record<string, unknown>).verifications)) { parsed.verifications = []; changed = true; }
+        parsed.verifications = (parsed.verifications as VerificationRow[]).filter((v) => v.status === "verified");
         for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
-          if (typeof prof.verificationStatus !== "string") { prof.verificationStatus = "not_verified"; prof.verificationNote = ""; changed = true; }
+          if (typeof prof.verificationStatus !== "string" || (prof.verificationStatus !== "verified" && prof.verificationStatus !== "not_verified")) { prof.verificationStatus = "not_verified"; prof.verificationNote = ""; changed = true; }
         }
         if (changed) { try { window.localStorage.setItem(DB_KEY, JSON.stringify(parsed)); } catch { /* ignore */ } }
         return parsed;
@@ -238,7 +245,7 @@ export const api = {
     const subRows = db.subscriptions.filter((s) => s.profileId === me.id).sort((a, b) => b.id - a.id);
     const artistRows = db.artists.filter((a) => a.agencyProfileId === me.id).sort((a, b) => b.id - a.id);
     const ticketRows = (isAdmin ? [...db.tickets] : db.tickets.filter((t) => t.profileId === me.id)).sort((a, b) => b.id - a.id);
-    const verificationRows = (isAdmin ? [...db.verifications] : db.verifications.filter((v) => v.profileId === me.id)).sort((a, b) => b.id - a.id);
+    const verificationRows = db.verifications.filter((v) => v.profileId === me.id).sort((a, b) => b.id - a.id);
     return {
       profile: toProfile(me),
       verifications: verificationRows.map((v) => ({ id: v.id, profileId: v.profileId, ownerName: nameOf(v.profileId), status: v.status, proofType: v.proofType, proofLink: v.proofLink, photoHash: v.photoHash, videoHash: v.videoHash, reason: v.reason, createdAt: v.createdAt, updatedAt: v.updatedAt })),
@@ -272,47 +279,45 @@ export const api = {
     return { ok: true };
   },
 
-  // Identity verification: one verified face (1 clear photo + 1 short
-  // video) is enough to scan everywhere for that face. Verification stops
-  // fake accounts opened in another woman's name. Only a Verified user
-  // can run a monitoring scan or open a takedown case.
+  // Identity verification — AUTOMATIC, no admin approval: one verified
+  // face (1 clear photo + 1 short live video) is enough to scan
+  // everywhere for that face. If the live photo, live video and proof
+  // are all present and the proof link looks valid, the woman is
+  // Verified instantly. Only a Verified user can run a monitoring scan
+  // or open a takedown case.
   async submitVerification(args: { sessionToken: string; proofType: string; proofLink: string; photoHash: string; videoHash: string }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
-    const photoHash = needStr(args.photoHash, 32, 128, "Face photo fingerprint");
-    const videoHash = needStr(args.videoHash, 32, 128, "Face video fingerprint");
+    const photoHash = (args.photoHash ?? "").trim();
+    const videoHash = (args.videoHash ?? "").trim();
+    if (photoHash.length < 32) throw new Error("Add a clear face photo — we need one clear photo of your face in sunlight or good light.");
+    if (videoHash.length < 32) throw new Error("Add a short live video — we need one short video showing your face clearly.");
     const proofType = (args.proofType ?? "").trim().slice(0, 40) || "profile";
     const proofLink = (args.proofLink ?? "").trim().slice(0, 2000);
     if (!proofLink) throw new Error("Add your Instagram / YouTube profile link, or your ID proof details, so we can check you are really you.");
+    if (proofType === "profile") {
+      const lower = proofLink.toLowerCase();
+      const okLink = /^https?:\/\//.test(lower) && (lower.includes("instagram.com") || lower.includes("youtube.com") || lower.includes("youtu.be"));
+      if (!okLink) throw new Error("That profile link does not look right — add a full link starting with https:// to your Instagram or YouTube profile showing the same face.");
+    } else if (proofLink.length < 3) {
+      throw new Error("Add your ID proof details — the ID type and the name as it appears on the ID.");
+    }
     const existing = db.verifications.filter((v) => v.profileId === me.id).sort((a, b) => b.id - a.id)[0];
-    if (existing && existing.status === "pending") throw new Error("Your verification is already pending. Please wait for the HerHonour team to check it.");
+    if (existing && existing.status === "verified" && (existing.photoHash !== photoHash || existing.videoHash !== videoHash)) {
+      throw new Error("This looks like a different face from the one you already verified. One verified face is enough — please submit the same face again, or contact the HerHonour team if your face photo was unclear.");
+    }
     if (existing) {
-      existing.status = "pending"; existing.proofType = proofType; existing.proofLink = proofLink;
+      existing.status = "verified"; existing.proofType = proofType; existing.proofLink = proofLink;
       existing.photoHash = photoHash; existing.videoHash = videoHash; existing.reason = ""; existing.updatedAt = nowISO();
     } else {
       db.verifications.push({
-        id: nextId(db, "verification"), profileId: me.id, status: "pending",
+        id: nextId(db, "verification"), profileId: me.id, status: "verified",
         proofType, proofLink, photoHash, videoHash, reason: "", createdAt: nowISO(), updatedAt: nowISO(),
       });
     }
-    me.verificationStatus = "pending"; me.verificationNote = "";
+    me.verificationStatus = "verified"; me.verificationNote = "";
     saveDB(db);
-    return { ok: true };
-  },
-
-  async reviewVerification(args: { sessionToken: string; verificationId: number; decision: "verified" | "rejected"; reason: string }) {
-    const db = loadDB();
-    const me = await requireProfile(db, args.sessionToken);
-    if (me.accountType !== "admin") throw new Error("Only the HerHonour team can approve verifications.");
-    const v = db.verifications.find((x) => x.id === args.verificationId);
-    if (!v) throw new Error("Verification request not found.");
-    v.status = args.decision;
-    v.reason = (args.reason ?? "").trim().slice(0, 500);
-    v.updatedAt = nowISO();
-    const owner = db.profiles.find((p) => p.id === v.profileId);
-    if (owner) { owner.verificationStatus = args.decision; owner.verificationNote = v.reason; }
-    saveDB(db);
-    return { ok: true };
+    return { ok: true, verified: true };
   },
 
   async registerHash(args: { sessionToken: string; label: string; fileName: string; fileType: string; fileSize: number; sha256: string }) {

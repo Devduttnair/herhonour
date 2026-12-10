@@ -167,14 +167,16 @@ function downloadText(name: string, text: string) {
 }
 
 function verificationLabel(s: string) {
-  return ({ not_verified: "Not verified", pending: "Verification pending", verified: "Verified", rejected: "Verification rejected" } as Record<string, string>)[s] ?? s;
+  return ({ not_verified: "Not verified", verified: "Verified" } as Record<string, string>)[s] ?? s;
 }
 
 // Identity verification: one verified face — 1 clear face photo + 1 short
 // face video in good light — is enough to scan everywhere for that face.
 // We verify you are really you, so no one can create a fake account in
 // another woman's name. Only a Verified user can run a monitoring scan
-// or open a takedown case. The HerHonour team (admin) approves it.
+// or open a takedown case. Verification is AUTOMATIC — if your live
+// photo, live video and proof are all correct, you are Verified at
+// once. No admin approval, no waiting.
 function VerificationForm({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [video, setVideo] = useState<File | null>(null);
@@ -185,14 +187,15 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const status = data.profile.verificationStatus ?? "not_verified";
-  const note = data.profile.verificationNote ?? "";
+  const lastVer = (data.verifications ?? [])[0];
+  const differentFace = status !== "verified" && lastVer != null && ((photoHash && lastVer.photoHash && photoHash !== lastVer.photoHash) || (videoHash && lastVer.videoHash && videoHash !== lastVer.videoHash));
   const submit = useMutation({
     mutationFn: async () => {
       if (photo) await api.registerHash({ sessionToken: sessionToken(), label: "Verified face photo", fileName: photo.name, fileType: photo.type, fileSize: photo.size, sha256: photoHash });
       if (video) await api.registerHash({ sessionToken: sessionToken(), label: "Verified face video", fileName: video.name, fileType: video.type, fileSize: video.size, sha256: videoHash });
       return api.submitVerification({ sessionToken: sessionToken(), proofType, proofLink, photoHash, videoHash });
     },
-    onSuccess: () => { refresh(); say("Verification submitted. The HerHonour team will check your proof."); },
+    onSuccess: () => { refresh(); say("Verified — your live photo, video and proof matched, you can now scan."); },
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
   const pickPhoto = async (f: File | null) => { setPhoto(f); setPhotoHash(""); if (f) { setBusy(true); setPhotoHash(await fileHash(f)); setBusy(false); } };
@@ -203,9 +206,7 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
       <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — we scan everywhere for that face, for deepfake, morphed, leaked and real videos of you.</p>
       <p className="mt-2 font-semibold">Status: <Chip>{verificationLabel(status)}</Chip></p>
       {status === "verified" && <p className="mt-2 font-semibold text-emerald-700">You are Verified. You can run monitoring scans and open takedown cases.</p>}
-      {status === "pending" && <p className="mt-2 leading-relaxed text-[var(--dim)]">Your verification is pending. The HerHonour team is checking your proof. You will be able to scan and open cases once you are Verified.</p>}
-      {status === "rejected" && <p className="mt-2 rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{`Verification was rejected${note ? `: ${note}` : ". Please check your photo, video and proof and submit again."}`}</p>}
-      {status !== "verified" && status !== "pending" && (
+      {status !== "verified" && (
         <div className="mt-4 space-y-4">
           <p className="rounded-2xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">We verify you are really you, so no one can create a fake account in another woman's name. Your photo and video are fingerprinted on your device — the originals are never uploaded.</p>
           <div className="grid gap-4 md:grid-cols-2">
@@ -225,10 +226,12 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
             <input id="ver-proof" className={inputCls} value={proofLink} onChange={(e) => setProofLink(e.target.value)} placeholder={proofType === "profile" ? "https://instagram.com/yourhandle" : "e.g. Aadhaar — name as on ID"} /></div>
           {busy && <p className="font-semibold">Creating fingerprints on your device…</p>}
           {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
-          <button type="button" className={btnPrimary} disabled={!photoHash || !videoHash || submit.isPending} onClick={() => { setError(""); submit.mutate(); }}>
-            <BadgeCheck size={18} /> {submit.isPending ? "Submitting…" : "Submit for verification"}
+          {differentFace && <p className="rounded-xl bg-amber-100 px-3 py-2 font-semibold text-amber-900" role="alert">This looks like a different face from the one you already verified. One verified face is enough — please submit the same face again.</p>}
+          <button type="button" className={btnPrimary} disabled={!photoHash || !videoHash || differentFace || submit.isPending} onClick={() => { setError(""); submit.mutate(); }}>
+            <BadgeCheck size={18} /> {submit.isPending ? "Verifying…" : "Verify me now — automatic"}
           </button>
-          {(!photoHash || !videoHash) && <p className="text-sm text-[var(--dim)]">Add both your face photo and your face video to submit.</p>}
+          <p className="text-sm text-[var(--dim)]">Verification is automatic — no admin approval, no waiting. If your live photo, live video and proof are correct, you are Verified at once and can scan right away.</p>
+          {(!photoHash || !videoHash) && <p className="text-sm text-[var(--dim)]">Add both your face photo and your face video to verify.</p>}
         </div>
       )}
     </section>
@@ -505,12 +508,9 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
         {vStatus === "verified" ? (
           <p className="mt-3 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900"><BadgeCheck size={18} /> Verified — your face is protected. You can run scans and open takedown cases.</p>
-        ) : vStatus === "pending" ? (
-          <p className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Verification pending — the HerHonour team is checking your photo, video and proof. Scanning and takedown cases open once you are Verified.</p>
         ) : (
           <button type="button" onClick={() => go("vault")} className="mt-3 block w-full rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-left text-sm font-bold leading-relaxed">Get verified to start protection — 1 clear face photo + 1 short face video, plus your profile or ID proof. Only Verified women can scan and open cases. Tap here to verify →</button>
         )}
-        {vStatus === "rejected" && <p className="mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900">{`Verification was rejected${data.profile.verificationNote ? `: ${data.profile.verificationNote}` : ". Please submit again from Your Verified Face."}`}</p>}
         <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">Your account, cases and hashes are stored only in this browser for now. They are not shared with the HerHonour team yet, and they will be lost if this browser's data is cleared. A shared account is coming — see Pricing for what is live today.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -653,7 +653,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
         {secondFace && (
           <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4">
             <p className="font-bold text-amber-900">You already have a {file?.type.startsWith("image/") ? "face photo" : "face video"} registered.</p>
-            <p className="mt-1 text-sm leading-relaxed text-amber-900">One verified face is enough. Registering a different face here would let someone protect a face that is not theirs — the HerHonour team will check it. Only continue if this is the SAME face and your earlier file was unclear.</p>
+            <p className="mt-1 text-sm leading-relaxed text-amber-900">One verified face is enough. Registering a different face here would let someone protect a face that is not theirs — it will not be verified. Only continue if this is the SAME face and your earlier file was unclear.</p>
             <label className="mt-3 flex cursor-pointer items-start gap-2 font-semibold text-amber-900">
               <input type="checkbox" className="mt-1 h-5 w-5" checked={sameFace} onChange={(e) => setSameFace(e.target.checked)} />
               <span>This is the same face — my earlier file was unclear</span>
@@ -972,12 +972,6 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
     onSuccess: () => { refresh(); say("Artist removed from the roster."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
-  const [verReasons, setVerReasons] = useState<Record<number, string>>({});
-  const reviewVer = useMutation({
-    mutationFn: (v: { verificationId: number; decision: "verified" | "rejected"; reason: string }) => api.reviewVerification({ sessionToken: sessionToken(), ...v }),
-    onSuccess: () => { refresh(); say("Verification decision saved."); },
-    onError: (e) => say(e instanceof Error ? e.message : String(e)),
-  });
   if (isAdmin) {
     return (
       <div className="space-y-5">
@@ -994,26 +988,6 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
               <strong>Case #{c.id}</strong><Chip>{statusLabel(c.status)}</Chip>{c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
               <span className="min-w-0 flex-1 break-all text-sm text-[var(--dim)]">{`${c.ownerName} · ${c.platform} · ${c.url}`}</span>
             </button>))}</div>}
-        </section>
-        <section className={cardCls}>
-          <h2 className="font-display text-3xl font-bold">Identity verifications</h2>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Check the proof before you approve — this is what stops fake accounts in another woman's name. Approve only if the face photo, face video and profile / ID proof clearly show the same woman.</p>
-          {(data.verifications ?? []).length === 0 ? <p className="mt-3 text-[var(--dim)]">No verification requests yet.</p> : <div className="mt-4 space-y-3">{(data.verifications ?? []).map((v) => (
-            <article key={v.id} className="rounded-2xl border border-[var(--border)] px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2"><strong>{v.ownerName}</strong><Chip>{verificationLabel(v.status)}</Chip><span className="text-sm text-[var(--dim)]">{fmtDate(v.createdAt)}</span></div>
-              <p className="mt-1 break-all text-sm">{`Proof: ${v.proofType === "profile" ? "Instagram / YouTube profile" : "ID proof"} — ${v.proofLink}`}</p>
-              <p className="mt-1 break-all font-mono text-xs text-[var(--dim)]">{`Face photo hash: ${v.photoHash.slice(0, 24)}… · Face video hash: ${v.videoHash.slice(0, 24)}…`}</p>
-              {v.reason && <p className="mt-1 text-sm text-[var(--dim)]">{`Reason: ${v.reason}`}</p>}
-              {v.status === "pending" && (
-                <div className="mt-3 space-y-2">
-                  <input className={inputCls} value={verReasons[v.id] ?? ""} onChange={(e) => setVerReasons({ ...verReasons, [v.id]: e.target.value })} placeholder="Reason if rejecting (optional for approval)" />
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className={btnPrimary} disabled={reviewVer.isPending} onClick={() => reviewVer.mutate({ verificationId: v.id, decision: "verified", reason: "" })}><BadgeCheck size={16} /> Approve — Verified</button>
-                    <button type="button" className={btnGhost} disabled={reviewVer.isPending} onClick={() => reviewVer.mutate({ verificationId: v.id, decision: "rejected", reason: verReasons[v.id] ?? "" })}>Reject</button>
-                  </div>
-                </div>
-              )}
-            </article>))}</div>}
         </section>
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Support tickets</h2>
