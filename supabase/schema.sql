@@ -24,6 +24,8 @@ create table if not exists profiles (
   id bigint generated always as identity primary key,
   name text not null,
   phone text not null unique,
+  email text not null default '',
+  email_verified boolean not null default false,
   pin_hash text not null,
   account_type text not null default 'member' check (account_type in ('member', 'agency', 'admin')),
   plan text not null default 'free' check (plan in ('free', 'shield', 'armour', 'agency')),
@@ -41,9 +43,23 @@ create table if not exists otp_requests (
   id bigint generated always as identity primary key,
   name text not null,
   phone text not null,
+  email text not null default '',
   pin_hash text not null,
   account_type text not null default 'member' check (account_type in ('member', 'agency')),
   plan text not null default 'free' check (plan in ('free', 'shield', 'armour', 'agency')),
+  code text not null,
+  email_code text not null default '',
+  expires_at timestamptz not null,
+  created_at timestamptz not null default now()
+);
+
+-- Email verification codes for accounts created before email became
+-- compulsory (2026-12-10): a logged-in woman adds her email and
+-- verifies it with a 6-digit email code.
+create table if not exists email_codes (
+  id bigint generated always as identity primary key,
+  profile_id bigint not null references profiles (id) on delete cascade,
+  email text not null,
   code text not null,
   expires_at timestamptz not null,
   created_at timestamptz not null default now()
@@ -180,6 +196,8 @@ create index if not exists idx_tickets_profile on tickets (profile_id);
 create index if not exists idx_sessions_token on sessions (token_hash);
 create index if not exists idx_verifications_profile on verifications (profile_id);
 create index if not exists idx_otp_phone on otp_requests (phone);
+create index if not exists idx_profiles_email on profiles (email);
+create index if not exists idx_email_codes_profile on email_codes (profile_id);
 
 -- Row Level Security: on for every table. Direct anon access is denied;
 -- server routes use the service role key after checking the caller's

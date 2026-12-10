@@ -30,7 +30,7 @@ export type ApiResponse<T, K extends keyof T> = T[K] extends (...args: never[]) 
 
 type PlanId = "free" | "shield" | "armour" | "agency";
 type Profile = {
-  id: number; name: string; phone: string; pinHash: string;
+  id: number; name: string; phone: string; email: string; emailVerified: boolean; pinHash: string;
   accountType: "member" | "agency" | "admin";
   plan: PlanId;
   // Identity verification: one verified face (1 clear photo + 1 short
@@ -49,7 +49,11 @@ type VerificationRow = {
   proofType: string; proofLink: string; photoHash: string; videoHash: string;
   reason: string; createdAt: string; updatedAt: string;
 };
-type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; plan: string; code: string; expiresAt: string; createdAt: string };
+type OtpRequest = { id: number; name: string; phone: string; email: string; pinHash: string; accountType: "member" | "agency"; plan: string; code: string; emailCode: string; expiresAt: string; createdAt: string };
+// Email verification for accounts created before email became
+// compulsory (2026-12-10): a logged-in woman adds her email and
+// verifies it with a 6-digit email code, same as at signup.
+type EmailCodeRow = { id: number; profileId: number; email: string; code: string; expiresAt: string; createdAt: string };
 type HashRow = { id: number; profileId: number; label: string; fileName: string; fileType: string; fileSize: number; sha256: string; status: "active" | "revoked"; createdAt: string };
 type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "opened" | "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string };
 type EvidenceRow = { id: number; caseId: number; url: string; capturedAt: string; screenshotName: string; screenshotHash: string; notes: string; createdAt: string };
@@ -64,7 +68,7 @@ type DB = {
   profiles: Profile[]; otpRequests: OtpRequest[]; hashes: HashRow[]; cases: CaseRow[];
   evidence: EvidenceRow[]; caseEvents: EventRow[]; alerts: AlertRow[];
   subscriptions: SubRow[]; artists: ArtistRow[]; tickets: TicketRow[]; sessions: SessionRow[];
-  verifications: VerificationRow[];
+  verifications: VerificationRow[]; emailCodes: EmailCodeRow[];
   seq: Record<string, number>;
 };
 
@@ -72,8 +76,8 @@ function emptyDB(): DB {
   return {
     profiles: [], otpRequests: [], hashes: [], cases: [], evidence: [], caseEvents: [],
     alerts: [], subscriptions: [], artists: [], tickets: [], sessions: [],
-    verifications: [],
-    seq: { profile: 1, otp: 1, hash: 1, case: 1, evidence: 1, event: 1, alert: 1, sub: 1, artist: 1, ticket: 1, session: 1, verification: 1 },
+    verifications: [], emailCodes: [],
+    seq: { profile: 1, otp: 1, hash: 1, case: 1, evidence: 1, event: 1, alert: 1, sub: 1, artist: 1, ticket: 1, session: 1, verification: 1, emailCode: 1 },
   };
 }
 
@@ -108,6 +112,20 @@ function loadDB(): DB {
         // requests never had an admin decision — under automatic
         // verification they simply re-verify instantly, so drop them
         // and reset those profiles to not_verified.
+        // Email (compulsory at signup since 2026-12-10): accounts
+        // created before that have no email stored. They are NOT
+        // locked out — they log in as before and are asked to add and
+        // verify an email on the Dashboard. New signups always have
+        // a verified email.
+        if (!Array.isArray((parsed as unknown as Record<string, unknown>).emailCodes)) { parsed.emailCodes = []; changed = true; }
+        for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
+          if (typeof prof.email !== "string") { prof.email = ""; changed = true; }
+          if (typeof prof.emailVerified !== "boolean") { prof.emailVerified = false; changed = true; }
+        }
+        for (const req of (parsed.otpRequests as unknown as Record<string, unknown>[]) ?? []) {
+          if (typeof req.email !== "string") { req.email = ""; changed = true; }
+          if (typeof req.emailCode !== "string") { req.emailCode = ""; changed = true; }
+        }
         if (!Array.isArray((parsed as unknown as Record<string, unknown>).verifications)) { parsed.verifications = []; changed = true; }
         // Case status (2026-12-10): cases used to be labelled
         // "Submitted" the moment they were created, although nothing
@@ -161,7 +179,8 @@ async function sha(text: string): Promise<string> {
 
 function toProfile(p: Profile) {
   return {
-    id: p.id, name: p.name, phone: p.phone, accountType: p.accountType, plan: p.plan,
+    id: p.id, name: p.name, phone: p.phone, email: p.email ?? "", emailVerified: p.emailVerified ?? false,
+    accountType: p.accountType, plan: p.plan,
     verificationStatus: p.verificationStatus ?? "not_verified",
     verificationNote: p.verificationNote ?? "",
     publicName: p.publicName, handle: p.handle, country: p.country, keywords: p.keywords,
@@ -197,14 +216,35 @@ function needStr(value: string, min: number, max: number, label: string): string
   return v;
 }
 
+// Email is compulsory at signup (2026-12-10), together with the
+// phone number. Both are required, and both are verified with a
+// 6-digit OTP before the account is created.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+function needEmail(value: string): string {
+  const v = (value ?? "").trim().toLowerCase();
+  if (!v || v.length > 254 || !EMAIL_RE.test(v)) throw new Error("That email address does not look right. Please check it and try again.");
+  return v;
+}
+
 export const api = {
-  async requestOtp(args: { name: string; phone: string; pin: string; accountType: "member" | "agency"; plan?: string }) {
+  async requestOtp(args: { name: string; phone: string; email: string; pin: string; accountType: "member" | "agency"; plan?: string }) {
     const db = loadDB();
     const name = needStr(args.name, 2, 80, "Name");
+    // Both phone number and email address are compulsory at signup.
+    // Signup refuses to continue if either is missing or invalid.
+    // The both-required check runs first, so a blank phone or email
+    // gets the clear message instead of a generic "not valid" error.
+    if (!(args.phone ?? "").trim() || !(args.email ?? "").trim()) {
+      throw new Error("Please enter your phone number and email address. Both are required to sign up.");
+    }
     const phone = needStr(args.phone, 7, 20, "Phone number");
+    const email = needEmail(args.email);
     const pin = needStr(args.pin, 4, 12, "PIN");
     if (db.profiles.some((p) => p.phone === phone)) {
       throw new Error("This phone number already has an account. Please log in.");
+    }
+    if (db.profiles.some((p) => (p.email ?? "").toLowerCase() === email)) {
+      throw new Error("This email address already has an account. Please log in.");
     }
     // Plan chosen at signup (Suraksha Basic, Shield, Armour or Agency
     // Armour). It travels with the OTP request so verifyOtp creates the
@@ -213,9 +253,13 @@ export const api = {
     // Razorpay is connected.
     const plan = ["free", "shield", "armour", "agency"].includes(args.plan ?? "") ? (args.plan as string) : "free";
     const code = String(Math.floor(100000 + Math.random() * 900000));
+    // The email OTP is a different code from the phone OTP, so both
+    // contacts are proven separately.
+    let emailCode = String(Math.floor(100000 + Math.random() * 900000));
+    if (emailCode === code) emailCode = String((Number(emailCode) + 1) % 900000 + 100000);
     db.otpRequests.push({
-      id: nextId(db, "otp"), name, phone, pinHash: await sha(pin), accountType: args.accountType,
-      plan, code, expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), createdAt: nowISO(),
+      id: nextId(db, "otp"), name, phone, email, pinHash: await sha(pin), accountType: args.accountType,
+      plan, code, emailCode, expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), createdAt: nowISO(),
     });
     saveDB(db);
     // Real SMS when configured (MSG91, see lib/sms.ts). When it is not
@@ -230,16 +274,37 @@ export const api = {
       const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
       smsSent = res.ok && data?.sent === true;
     } catch { smsSent = false; }
-    return { code, phone, smsSent };
+    // Real email OTP when configured (Resend free tier first, SMTP
+    // fallback — see lib/email.ts). When it is not configured the
+    // server answers email_not_configured and the demo email OTP
+    // stays on screen, honestly labelled; nothing is claimed sent
+    // when it was not.
+    let emailSent = false;
+    try {
+      const res = await fetch("/api/email/send", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ to: email, code: emailCode, name }),
+      });
+      const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
+      emailSent = res.ok && data?.sent === true;
+    } catch { emailSent = false; }
+    return { code, emailCode, phone, email, smsSent, emailSent };
   },
 
-  async verifyOtp(args: { phone: string; code: string }) {
+  async verifyOtp(args: { phone: string; code: string; emailCode: string }) {
     const db = loadDB();
     const phone = needStr(args.phone, 7, 20, "Phone number");
     const code = needStr(args.code, 6, 6, "Verification code");
+    const emailCode = needStr(args.emailCode, 6, 6, "Email verification code");
     const reqs = db.otpRequests.filter((r) => r.phone === phone).sort((a, b) => b.id - a.id);
     const req = reqs[0];
-    if (!req || req.code !== code) throw new Error("That code does not match. Please check and try again.");
+    if (!req || req.code !== code) throw new Error("That phone code does not match. Please check and try again.");
+    // Accounts are created only after BOTH codes are verified: the
+    // phone OTP and the email OTP. A request made before email became
+    // compulsory has no email code stored — it cannot be completed,
+    // the woman requests a new code with her email address.
+    if (!req.email || !req.emailCode) throw new Error("This code was requested before email verification. Please request a new code with your email address.");
+    if (req.emailCode !== emailCode) throw new Error("That email code does not match. Please check your email and try again.");
     if (new Date(req.expiresAt).getTime() < Date.now()) throw new Error("That code has expired. Please request a new one.");
     const isFirst = db.profiles.length === 0;
     const accountType = isFirst ? "admin" as const : req.accountType;
@@ -251,7 +316,7 @@ export const api = {
     const chosenPlan = migratePlanId((req as { plan?: string }).plan ?? "free");
     const plan: PlanId = (["free", "shield", "armour", "agency"].includes(chosenPlan) ? chosenPlan : "free") as PlanId;
     const p: Profile = {
-      id: nextId(db, "profile"), name: req.name, phone: req.phone, pinHash: req.pinHash,
+      id: nextId(db, "profile"), name: req.name, phone: req.phone, email: req.email, emailVerified: true, pinHash: req.pinHash,
       accountType, plan,
       verificationStatus: "not_verified", verificationNote: "",
       publicName: req.name, handle: "", country: "India", keywords: "",
@@ -275,6 +340,52 @@ export const api = {
     if (!p || p.pinHash !== (await sha(pin))) throw new Error("Phone number or PIN is incorrect.");
     const sessionToken = await createSession(db, p.id);
     return { profile: toProfile(p), sessionToken };
+  },
+
+  // Add and verify an email address on an account created before
+  // email became compulsory. The woman is NOT locked out: she logs
+  // in with phone + PIN as before, and the Dashboard asks her to add
+  // her email. The email is stored only after the email OTP matches.
+  async requestEmailOtp(args: { sessionToken: string; email: string }) {
+    const db = loadDB();
+    const me = await requireProfile(db, args.sessionToken);
+    const email = needEmail(args.email);
+    if (db.profiles.some((p) => p.id !== me.id && (p.email ?? "").toLowerCase() === email)) {
+      throw new Error("This email address already has an account. Please use a different email address.");
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    db.emailCodes = db.emailCodes.filter((r) => r.profileId !== me.id);
+    db.emailCodes.push({
+      id: nextId(db, "emailCode"), profileId: me.id, email, code,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), createdAt: nowISO(),
+    });
+    saveDB(db);
+    let emailSent = false;
+    try {
+      const res = await fetch("/api/email/send", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ to: email, code, name: me.name }),
+      });
+      const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
+      emailSent = res.ok && data?.sent === true;
+    } catch { emailSent = false; }
+    return { emailCode: code, email, emailSent };
+  },
+
+  async verifyEmailOtp(args: { sessionToken: string; email: string; code: string }) {
+    const db = loadDB();
+    const me = await requireProfile(db, args.sessionToken);
+    const email = needEmail(args.email);
+    const code = needStr(args.code, 6, 6, "Email verification code");
+    const rows = db.emailCodes.filter((r) => r.profileId === me.id && r.email === email).sort((a, b) => b.id - a.id);
+    const row = rows[0];
+    if (!row || row.code !== code) throw new Error("That email code does not match. Please check your email and try again.");
+    if (new Date(row.expiresAt).getTime() < Date.now()) throw new Error("That code has expired. Please request a new one.");
+    me.email = email;
+    me.emailVerified = true;
+    db.emailCodes = db.emailCodes.filter((r) => r.profileId !== me.id);
+    saveDB(db);
+    return { profile: toProfile(me) };
   },
 
   async getState(args: { sessionToken: string }) {

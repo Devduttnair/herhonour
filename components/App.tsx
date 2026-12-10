@@ -19,8 +19,8 @@ const logoImg = "/herhonour-logo.png";
 // validation and error messages live in lib/api.ts, exactly as in the
 // canonical server actions.
 const FIELDS = {
-  requestOtp: { name: {}, phone: {}, pin: {} },
-  verifyOtp: { code: {} },
+  requestOtp: { name: {}, phone: {}, email: {}, pin: {} },
+  verifyOtp: { code: {}, emailCode: {} },
   reportLeak: { url: {}, description: {}, uploaderName: {}, uploaderProfileUrl: {} },
   registerHash: { label: {} },
   updateProfile: { publicName: {}, handle: {}, country: {}, keywords: {} },
@@ -549,7 +549,7 @@ function AppInner({ initialView }: { initialView?: View }) {
       </header>
       <main className="mx-auto max-w-6xl overflow-x-hidden px-4 pb-44 pt-5 md:pb-12">
         {notice && <div className="mb-4 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 font-semibold" role="status">{notice}</div>}
-        {view === "dashboard" && <Dashboard data={data} go={setView} />}
+        {view === "dashboard" && <Dashboard data={data} go={setView} refresh={invalidate} />}
         {view === "report" && <ReportForm data={data} done={(id) => { invalidate(); say(`Case #${id} opened. Evidence preserved and takedown tracking started.`); setView("cases"); }} />}
         {view === "vault" && <Vault data={data} refresh={invalidate} say={say} />}
         {view === "alerts" && <Alerts data={data} refresh={invalidate} say={say} go={setView} />}
@@ -669,7 +669,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
 
 function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) => void; onBack: () => void; initialPlan?: "free" | "shield" | "armour" | "agency" }) {
   const [mode, setMode] = useState<"signup" | "login">("signup");
-  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [pin, setPin] = useState("");
+  const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [pin, setPin] = useState("");
   // Plan chosen at signup. All four plans are shown: Suraksha Basic
   // (free), Shield, Armour and Agency Armour. Agency Armour is the
   // agency account type (up to 10 artists); the rest are member
@@ -682,15 +682,25 @@ function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) =
   const [plan, setPlan] = useState<"free" | "shield" | "armour" | "agency">(initialPlan ?? "free");
   useEffect(() => { if (initialPlan) setPlan(initialPlan); }, [initialPlan]);
   const accountType = plan === "agency" ? "agency" as const : "member" as const;
-  const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [smsSent, setSmsSent] = useState(false); const [error, setError] = useState("");
+  const [code, setCode] = useState(""); const [emailCode, setEmailCode] = useState("");
+  const [sentCode, setSentCode] = useState(""); const [sentEmailCode, setSentEmailCode] = useState("");
+  const [smsSent, setSmsSent] = useState(false); const [emailSent, setEmailSent] = useState(false); const [error, setError] = useState("");
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, pin, accountType, plan }), onSuccess: (r) => { setSentCode(r.code); setSmsSent(r.smsSent ?? false); setError(""); }, onError: fail });
-  const verify = useMutation({ mutationFn: () => api.verifyOtp({ phone, code }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
+  // Both phone number and email address are compulsory at signup.
+  // Two different 6-digit codes are sent: one by SMS to the phone,
+  // one by email. The account is created only after BOTH codes match.
+  const request = useMutation({ mutationFn: () => api.requestOtp({ name, phone, email, pin, accountType, plan }), onSuccess: (r) => { setSentCode(r.code); setSentEmailCode(r.emailCode); setSmsSent(r.smsSent ?? false); setEmailSent(r.emailSent ?? false); setError(""); }, onError: fail });
+  const verify = useMutation({ mutationFn: () => api.verifyOtp({ phone, code, emailCode }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const login = useMutation({ mutationFn: () => api.login({ phone, pin }), onSuccess: (r) => onAuth(r.sessionToken), onError: fail });
   const submit = (e: FormEvent) => {
     e.preventDefault(); setError("");
     if (mode === "login") { login.mutate(); return; }
-    if (!sentCode) { if (!name.trim()) { setError("Please enter your name."); return; } request.mutate(); return; }
+    if (!sentCode) {
+      if (!name.trim()) { setError("Please enter your name."); return; }
+      if (!phone.trim() || !email.trim()) { setError("Please enter your phone number and email address. Both are required to sign up."); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) { setError("That email address does not look right. Please check it and try again."); return; }
+      request.mutate(); return;
+    }
     verify.mutate();
   };
   return (
@@ -699,16 +709,17 @@ function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) =
       <div className="mt-6 text-center">
         <img src={logoImg} alt="HerHonour logo" className="mx-auto h-14 w-14 rounded-2xl object-cover" />
         <h1 className="font-display mt-3 text-4xl font-bold">{mode === "signup" ? "Start your protection" : "Welcome back"}</h1>
-        <p className="mt-1 text-[var(--dim)]">Phone number and a private PIN. That is all we ask.</p>
+        <p className="mt-1 text-[var(--dim)]">Phone number, email address and a private PIN. Both phone and email are required.</p>
       </div>
       <div className="mt-6 grid grid-cols-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1" role="tablist" aria-label="Account">
         {(["signup", "login"] as const).map((m) => (
-          <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setSentCode(""); setSmsSent(false); setError(""); }} className={`rounded-full py-2.5 font-bold ${mode === m ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}>{m === "signup" ? "Sign up" : "Log in"}</button>
+          <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => { setMode(m); setSentCode(""); setSentEmailCode(""); setSmsSent(false); setEmailSent(false); setEmailCode(""); setCode(""); setError(""); }} className={`rounded-full py-2.5 font-bold ${mode === m ? "bg-[var(--accent)] text-[var(--on-accent)]" : "text-[var(--dim)]"}`}>{m === "signup" ? "Sign up" : "Log in"}</button>
         ))}
       </div>
       <form onSubmit={submit} className={`${cardCls} mt-5 space-y-4`}>
         {mode === "signup" && !sentCode && (<>
           <div><label className={labelCls} htmlFor="auth-name">Your name</label><input id="auth-name" {...FIELDS.requestOtp.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
+          <div><label className={labelCls} htmlFor="auth-email">Email address (required)</label><input id="auth-email" {...FIELDS.requestOtp.email} className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" autoComplete="email" type="email" placeholder="you@example.com" /></div>
           <fieldset>
             <legend className={labelCls}>Choose your plan</legend>
             {initialPlan && initialPlan !== "free" && <p className="mb-2 rounded-xl bg-[var(--surface2)] px-3 py-2 text-sm font-semibold">{`${planLabel(initialPlan)} selected from the home page — you can change it here before you sign up.`}</p>}
@@ -730,26 +741,39 @@ function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) =
           </fieldset>
           <PlanHelper onTake={(p) => setPlan(p)} />
         </>)}
-        <div><label className={labelCls} htmlFor="auth-phone">Phone number</label><input id="auth-phone" {...FIELDS.requestOtp.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+91 …" /></div>
+        <div><label className={labelCls} htmlFor="auth-phone">Phone number (required)</label><input id="auth-phone" {...FIELDS.requestOtp.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+91 …" /></div>
         {!(mode === "signup" && sentCode) && <div><label className={labelCls} htmlFor="auth-pin">{mode === "signup" ? "Create a PIN (4 or more digits)" : "Your PIN"}</label><input id="auth-pin" {...FIELDS.requestOtp.pin} className={inputCls} value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} /></div>}
         {mode === "signup" && sentCode && (<>
           {smsSent ? (
             <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
-              <p className="font-bold">We sent your verification code by SMS to {phone}.</p>
+              <p className="font-bold">We sent a verification code by SMS to {phone}.</p>
               <p className="mt-1 text-sm text-[var(--dim)]">Enter it below. It expires in 10 minutes.</p>
             </div>
           ) : (
             <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
-              <p className="text-sm font-semibold text-[var(--dim)]">Your one-time verification code for this device</p>
+              <p className="text-sm font-semibold text-[var(--dim)]">Your one-time phone verification code for this device</p>
               <p className="mt-1 text-4xl font-extrabold tracking-[0.3em]">{sentCode}</p>
               <p className="mt-1 text-sm text-[var(--dim)]">Enter it below to verify {phone}. It expires in 10 minutes.</p>
             </div>
           )}
-          <div><label className={labelCls} htmlFor="auth-code">Verification code (OTP)</label><input id="auth-code" {...FIELDS.verifyOtp.code} className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" /></div>
+          <div><label className={labelCls} htmlFor="auth-code">Phone verification code (OTP)</label><input id="auth-code" {...FIELDS.verifyOtp.code} className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" /></div>
+          {emailSent ? (
+            <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
+              <p className="font-bold">We sent a verification code by email to {email}.</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">Enter it below. It expires in 10 minutes.</p>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[var(--surface2)] p-4 text-center">
+              <p className="text-sm font-semibold text-[var(--dim)]">Demo email OTP — email not connected yet. No email was sent.</p>
+              <p className="mt-1 text-4xl font-extrabold tracking-[0.3em]">{sentEmailCode}</p>
+              <p className="mt-1 text-sm text-[var(--dim)]">Enter it below to verify {email}. It expires in 10 minutes.</p>
+            </div>
+          )}
+          <div><label className={labelCls} htmlFor="auth-email-code">Email verification code (OTP)</label><input id="auth-email-code" {...FIELDS.verifyOtp.emailCode} className={inputCls} value={emailCode} onChange={(e) => setEmailCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" /></div>
         </>)}
         {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
         <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={request.isPending || verify.isPending || login.isPending}>
-          {mode === "login" ? "Log in" : sentCode ? "Verify and create my account" : "Send verification code"}
+          {mode === "login" ? "Log in" : sentCode ? "Verify both codes and create my account" : "Send verification codes"}
         </button>
         <p className="flex items-center justify-center gap-2 text-center text-sm text-[var(--dim)]"><Lock size={15} /> Your originals are never uploaded. Only fingerprints are stored.</p>
       </form>
@@ -757,7 +781,51 @@ function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) =
   );
 }
 
-function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
+// Add and verify an email address on an account created before
+// email became compulsory at signup (2026-12-10). The woman is NOT
+// locked out: she logs in with phone + PIN as before, and this card
+// asks her to add her email. The email is stored only after the
+// email OTP matches. New signups never see this card — they verified
+// their email at signup.
+function EmailPrompt({ data, refresh }: { data: State; refresh?: () => void }) {
+  const [email, setEmail] = useState(data.profile.email ?? "");
+  const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [emailSent, setEmailSent] = useState(false);
+  const [error, setError] = useState(""); const [done, setDone] = useState(false);
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const request = useMutation({
+    mutationFn: () => api.requestEmailOtp({ sessionToken: sessionToken(), email }),
+    onSuccess: (r) => { setSentCode(r.emailCode); setEmailSent(r.emailSent ?? false); setError(""); },
+    onError: fail,
+  });
+  const verify = useMutation({
+    mutationFn: () => api.verifyEmailOtp({ sessionToken: sessionToken(), email, code }),
+    onSuccess: () => { setDone(true); setError(""); refresh?.(); },
+    onError: fail,
+  });
+  if (data.profile.email && data.profile.emailVerified) return null;
+  if (done) return <p className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">Email verified — {data.profile.email || email}. We will use it for account recovery and important notices.</p>;
+  return (
+    <div className={`${cardCls} space-y-3`}>
+      <h2 className="text-lg font-bold">Add your email address</h2>
+      <p className="text-sm leading-relaxed text-[var(--dim)]">Email is now required on every account, together with your phone number. Add yours and verify it with the code we send — your phone login still works, and nothing else changes.</p>
+      {!sentCode ? (<>
+        <div><label className={labelCls} htmlFor="add-email">Email address</label><input id="add-email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" type="email" placeholder="you@example.com" /></div>
+        <button type="button" className={btnPrimary} disabled={request.isPending || !email.trim()} onClick={() => { setError(""); request.mutate(); }}>{request.isPending ? "Sending…" : "Send email verification code"}</button>
+      </>) : (<>
+        {emailSent ? (
+          <p className="rounded-2xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold">We sent a verification code by email to {email}. Enter it below. It expires in 10 minutes.</p>
+        ) : (
+          <p className="rounded-2xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold">Demo email OTP — email not connected yet. No email was sent. Your code is <strong className="text-lg tracking-[0.3em]">{sentCode}</strong></p>
+        )}
+        <div><label className={labelCls} htmlFor="add-email-code">Email verification code (OTP)</label><input id="add-email-code" className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" /></div>
+        <button type="button" className={btnPrimary} disabled={verify.isPending || !code.trim()} onClick={() => { setError(""); verify.mutate(); }}>{verify.isPending ? "Verifying…" : "Verify my email"}</button>
+      </>)}
+      {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function Dashboard({ data, go, refresh }: { data: State; go: (v: View) => void; refresh?: () => void }) {
   const checklist = [
     { done: (data.profile.verificationStatus ?? "not_verified") === "verified", label: "Get verified — 1 clear face photo + 1 short face video", view: "vault" as View },
     { done: data.hashes.some((h) => h.status === "active"), label: "Your verified face fingerprint is registered", view: "vault" as View },
@@ -771,6 +839,8 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
       <div>
         <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
+        <p className="mt-1 text-sm text-[var(--dim)]">{data.profile.email ? `Email: ${data.profile.email}${data.profile.emailVerified ? " · verified" : " · not verified yet"}` : "No email on this account yet — add one below."}</p>
+        <EmailPrompt data={data} refresh={refresh} />
         {vStatus === "verified" ? (
           <p className="mt-3 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900"><BadgeCheck size={18} /> Verified — your face is protected. You can run scans and open takedown cases.</p>
         ) : (

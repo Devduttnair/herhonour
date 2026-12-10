@@ -67,6 +67,20 @@ No keys are in this repo and none should ever be committed.
 - **SMS code (ready, env-gated)**: `lib/sms.ts` sends the OTP by real
   SMS through MSG91 when keys are set, and `app/api/otp/send/route.ts`
   serves it. With no keys the demo OTP stays on screen.
+- **Email OTP code (ready, env-gated, free)**: `lib/email.ts` sends
+  the email OTP through Resend (free tier: 100 emails/day,
+  3,000/month) when `RESEND_API_KEY` is set, or through any SMTP
+  mailbox (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`) when it is not.
+  `app/api/email/send/route.ts` serves it. With no keys the demo
+  email OTP stays on screen, labelled "Demo email OTP — email not
+  connected yet". Both phone and email are compulsory at signup
+  since 2026-12-10: two different codes, account created only after
+  both match. Accounts created before that are not locked out — they
+  log in with phone + PIN and the Dashboard asks them to add and
+  verify an email (`requestEmailOtp` / `verifyEmailOtp` in
+  `lib/api.ts`). To send real email OTP to every user, verify a
+  domain in Resend (herhonour.com once bought) — until then Resend's
+  free tier only delivers to the account owner's own address.
 - **Supabase code (ready, env-gated)**: `supabase/schema.sql` has all
   12 tables matching `lib/api.ts` with Row Level Security enabled and
   deny-by-default policies; `lib/supabase.ts` is a safe no-op when env
@@ -134,6 +148,12 @@ No keys are in this repo and none should ever be committed.
 - **MSG91 keys** — `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID`,
   `MSG91_SENDER_ID` (optional) — for real SMS OTP. Create an account
   at msg91.com and get an approved OTP (DLT) template first.
+- **Resend API key (free) OR SMTP mailbox** — `RESEND_API_KEY` (free
+  tier, resend.com) and `EMAIL_FROM` once a domain is verified, or
+  `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASS` — for real email
+  OTP. Without either, the demo email OTP stays on screen. Verify
+  herhonour.com in Resend to deliver to every user, not only to the
+  account owner.
 - **Image-search API key** — for face matching against the public
   web. The scan today is name/handle/keyword based; the face SHA-256
   hash cannot be searched anywhere, because no search engine indexes
@@ -147,6 +167,8 @@ No keys are in this repo and none should ever be committed.
 - [ ] Razorpay test payment completes end to end, subscription becomes active
 - [ ] Supabase live, same account works on two devices
 - [ ] Demo OTP removed, real SMS OTP working
+- [ ] Demo email OTP removed, real email OTP working (Resend key or SMTP)
+- [ ] Email verified on every new signup (phone + email both compulsory)
 - [ ] Agency dashboard tested with a real agency account (roster + report for her)
 - [ ] herhonour.com bought on GoDaddy and connected in Vercel → Domains
 - [ ] Trademark check done on ipindia.gov.in (Class 42/45) before filing
