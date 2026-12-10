@@ -32,29 +32,30 @@ type CaseRow = State["cases"][number];
 type View = "home" | "dashboard" | "report" | "vault" | "alerts" | "cases" | "pricing" | "team" | "admin" | "agency" | "help" | "auth";
 
 const PLATFORMS = ["Google", "Instagram", "X", "Telegram", "Reddit", "YouTube", "Facebook", "Adult site", "Other website"];
-export const FREE_SCAN_RULE = "First scan is FREE for every woman — one full scan, one time. After that, Suraksha Basic gives 1 scan per month and 1 photo, with manual help. Daily scan, more photos, instant alerts and auto takedown need Shield or Armour.";
+export const FREE_SCAN_RULE = "First scan is FREE for every woman — one full scan, one time. After that, Suraksha Basic gives 1 scan per month, with manual help. Daily scan, instant alerts and auto takedown need Shield or Armour.";
+export const VERIFIED_FACE_LINE = "1 verified face photo + 1 video — we scan everywhere for that face";
 const PLANS = [
-  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 photo / video protected", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
-  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "5 photos / videos protected", "Weekly scan", "Instant alert", "5 takedowns per month"] },
-  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "20 photos / videos protected", "Daily 24x7 scan", "Unlimited takedown", "Priority support", "Legal help"] },
-  { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["Everything in Armour", "Protect up to 10 artists in one roster", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
+  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 verified face photo + 1 video — we scan everywhere for that face", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
+  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "1 verified face photo + 1 video — we scan everywhere for that face", "Weekly scan", "Instant alert", "5 takedowns per month"] },
+  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "1 verified face photo + 1 video — we scan everywhere for that face", "Daily 24x7 scan", "Unlimited takedown", "Priority support", "Legal help"] },
+  { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["Everything in Armour", "Each artist: 1 verified face photo + 1 video", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
 ] as const;
 
 // Optional plan helper — only shown when the user taps "Help me choose a plan".
 // It asks a few questions and SUGGESTS Shield or Armour with a reason.
 // The suggestion is only a suggestion: the user still picks any plan
 // directly, with no questions forced and no approval needed.
+// Shield vs Armour is protection level only — NOT a photo count. One
+// verified face (1 clear photo + 1 video) is enough on every plan.
 type HelperPlan = "shield" | "armour" | "agency";
-function suggestPlan(a: { photos: string; followers: string; role: string; activity: string; urgent: string }): { plan: HelperPlan; name: string; price: string; reasons: string[] } {
+function suggestPlan(a: { followers: string; role: string; activity: string; urgent: string; legal: string }): { plan: HelperPlan; name: string; price: string; reasons: string[] } {
   if (a.role === "agency") return { plan: "agency", name: "Agency Armour", price: "₹9,999/month", reasons: ["you protect artists for an agency"] };
   const reasons: string[] = [];
   let armourScore = 0;
   if (a.followers === "10k-100k" || a.followers === "100k+") { armourScore += 2; reasons.push("you have 10,000+ followers"); }
   else if (a.followers === "1k-10k") reasons.push("you have 1,000+ followers");
-  if (a.photos === "6-20") { armourScore += 2; reasons.push("you have 6 to 20 photos to protect"); }
-  else if (a.photos === "20+") { armourScore += 2; reasons.push("you have more than 20 photos to protect"); }
-  else if (a.photos === "2-5") reasons.push("you have a few photos to protect");
   if (a.urgent === "yes") { armourScore += 2; reasons.push("you need urgent 24x7 protection"); }
+  if (a.legal === "yes") { armourScore += 2; reasons.push("you need legal help"); }
   if (a.role === "actress") { armourScore += 1; reasons.push("you are a public figure"); }
   if (a.role === "creator") reasons.push("you are a creator");
   if (a.activity === "daily" || a.activity === "many") { armourScore += 1; reasons.push("you are very active on social media"); }
@@ -64,12 +65,12 @@ function suggestPlan(a: { photos: string; followers: string; role: string; activ
 
 function PlanHelper({ onTake, busy }: { onTake?: (plan: HelperPlan) => void; busy?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [photos, setPhotos] = useState("1");
   const [followers, setFollowers] = useState("under-1k");
   const [role, setRole] = useState("woman");
   const [activity, setActivity] = useState("rarely");
   const [urgent, setUrgent] = useState("no");
-  const suggestion = suggestPlan({ photos, followers, role, activity, urgent });
+  const [legal, setLegal] = useState("no");
+  const suggestion = suggestPlan({ followers, role, activity, urgent, legal });
   const reasonText = suggestion.reasons.length > 0 ? `because ${suggestion.reasons.join(" and ")}` : "for good everyday protection";
   return (
     <div className="mt-3">
@@ -79,10 +80,6 @@ function PlanHelper({ onTake, busy }: { onTake?: (plan: HelperPlan) => void; bus
           <h2 className="font-bold">A few quick questions — we suggest a plan for you</h2>
           <p className="mt-1 text-sm text-[var(--dim)]">Optional. The suggestion is only a suggestion — you can still take any plan directly.</p>
           <div className="mt-3 space-y-3">
-            <div><label className={labelCls} htmlFor="h-photos">How many photos / videos do you want to protect?</label>
-              <select id="h-photos" className={inputCls} value={photos} onChange={(e) => setPhotos(e.target.value)}>
-                <option value="1">1</option><option value="2-5">2 to 5</option><option value="6-20">6 to 20</option><option value="20+">More than 20</option>
-              </select></div>
             <div><label className={labelCls} htmlFor="h-followers">How many followers do you have?</label>
               <select id="h-followers" className={inputCls} value={followers} onChange={(e) => setFollowers(e.target.value)}>
                 <option value="under-1k">Under 1,000</option><option value="1k-10k">1,000 to 10,000</option><option value="10k-100k">10,000 to 100,000</option><option value="100k+">Over 100,000</option>
@@ -98,6 +95,10 @@ function PlanHelper({ onTake, busy }: { onTake?: (plan: HelperPlan) => void; bus
             <div><label className={labelCls} htmlFor="h-urgent">Do you need urgent 24x7 protection?</label>
               <select id="h-urgent" className={inputCls} value={urgent} onChange={(e) => setUrgent(e.target.value)}>
                 <option value="no">No, normal protection is fine</option><option value="yes">Yes, I need urgent 24x7 protection</option>
+              </select></div>
+            <div><label className={labelCls} htmlFor="h-legal">Do you need legal help?</label>
+              <select id="h-legal" className={inputCls} value={legal} onChange={(e) => setLegal(e.target.value)}>
+                <option value="no">No, not right now</option><option value="yes">Yes, I need legal help against the uploader</option>
               </select></div>
           </div>
           <div className="mt-4 rounded-2xl bg-[var(--accent)] p-4 text-[var(--on-accent)]">
@@ -165,6 +166,75 @@ function downloadText(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
+function verificationLabel(s: string) {
+  return ({ not_verified: "Not verified", pending: "Verification pending", verified: "Verified", rejected: "Verification rejected" } as Record<string, string>)[s] ?? s;
+}
+
+// Identity verification: one verified face — 1 clear face photo + 1 short
+// face video in good light — is enough to scan everywhere for that face.
+// We verify you are really you, so no one can create a fake account in
+// another woman's name. Only a Verified user can run a monitoring scan
+// or open a takedown case. The HerHonour team (admin) approves it.
+function VerificationForm({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [video, setVideo] = useState<File | null>(null);
+  const [photoHash, setPhotoHash] = useState("");
+  const [videoHash, setVideoHash] = useState("");
+  const [proofType, setProofType] = useState("profile");
+  const [proofLink, setProofLink] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const status = data.profile.verificationStatus ?? "not_verified";
+  const note = data.profile.verificationNote ?? "";
+  const submit = useMutation({
+    mutationFn: async () => {
+      if (photo) await api.registerHash({ sessionToken: sessionToken(), label: "Verified face photo", fileName: photo.name, fileType: photo.type, fileSize: photo.size, sha256: photoHash });
+      if (video) await api.registerHash({ sessionToken: sessionToken(), label: "Verified face video", fileName: video.name, fileType: video.type, fileSize: video.size, sha256: videoHash });
+      return api.submitVerification({ sessionToken: sessionToken(), proofType, proofLink, photoHash, videoHash });
+    },
+    onSuccess: () => { refresh(); say("Verification submitted. The HerHonour team will check your proof."); },
+    onError: (e) => setError(e instanceof Error ? e.message : String(e)),
+  });
+  const pickPhoto = async (f: File | null) => { setPhoto(f); setPhotoHash(""); if (f) { setBusy(true); setPhotoHash(await fileHash(f)); setBusy(false); } };
+  const pickVideo = async (f: File | null) => { setVideo(f); setVideoHash(""); if (f) { setBusy(true); setVideoHash(await fileHash(f)); setBusy(false); } };
+  return (
+    <section className={cardCls}>
+      <h2 className="flex items-center gap-2 text-xl font-bold"><BadgeCheck /> Get verified — one face is enough</h2>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — we scan everywhere for that face, for deepfake, morphed, leaked and real videos of you.</p>
+      <p className="mt-2 font-semibold">Status: <Chip>{verificationLabel(status)}</Chip></p>
+      {status === "verified" && <p className="mt-2 font-semibold text-emerald-700">You are Verified. You can run monitoring scans and open takedown cases.</p>}
+      {status === "pending" && <p className="mt-2 leading-relaxed text-[var(--dim)]">Your verification is pending. The HerHonour team is checking your proof. You will be able to scan and open cases once you are Verified.</p>}
+      {status === "rejected" && <p className="mt-2 rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{`Verification was rejected${note ? `: ${note}` : ". Please check your photo, video and proof and submit again."}`}</p>}
+      {status !== "verified" && status !== "pending" && (
+        <div className="mt-4 space-y-4">
+          <p className="rounded-2xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">We verify you are really you, so no one can create a fake account in another woman's name. Your photo and video are fingerprinted on your device — the originals are never uploaded.</p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div><label className={labelCls} htmlFor="ver-photo">1. Your clear face photo (sunlight / good light)</label>
+              <input id="ver-photo" type="file" accept="image/*" className={inputCls} onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)} />
+              {photo && <p className="mt-1.5 text-sm font-semibold">{photo.name} · fingerprinted on your device</p>}</div>
+            <div><label className={labelCls} htmlFor="ver-video">2. Your short face video (clear face, good light)</label>
+              <input id="ver-video" type="file" accept="video/*" className={inputCls} onChange={(e) => pickVideo(e.target.files?.[0] ?? null)} />
+              {video && <p className="mt-1.5 text-sm font-semibold">{video.name} · fingerprinted on your device</p>}</div>
+          </div>
+          <div><label className={labelCls} htmlFor="ver-proof-type">3. Proof that this face is you</label>
+            <select id="ver-proof-type" className={inputCls} value={proofType} onChange={(e) => setProofType(e.target.value)}>
+              <option value="profile">My Instagram / YouTube profile (same face)</option>
+              <option value="id">ID proof (details below)</option>
+            </select></div>
+          <div><label className={labelCls} htmlFor="ver-proof">{proofType === "profile" ? "Your Instagram / YouTube profile link" : "ID proof details (type and name on the ID — never share the full ID number here)"}</label>
+            <input id="ver-proof" className={inputCls} value={proofLink} onChange={(e) => setProofLink(e.target.value)} placeholder={proofType === "profile" ? "https://instagram.com/yourhandle" : "e.g. Aadhaar — name as on ID"} /></div>
+          {busy && <p className="font-semibold">Creating fingerprints on your device…</p>}
+          {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
+          <button type="button" className={btnPrimary} disabled={!photoHash || !videoHash || submit.isPending} onClick={() => { setError(""); submit.mutate(); }}>
+            <BadgeCheck size={18} /> {submit.isPending ? "Submitting…" : "Submit for verification"}
+          </button>
+          {(!photoHash || !videoHash) && <p className="text-sm text-[var(--dim)]">Add both your face photo and your face video to submit.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function draftFor(kind: string, c: CaseRow, profileName: string, phone: string): string {
   const today = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
   const head = `Date: ${today}\nFrom: ${profileName} (Phone: ${phone})\nCase reference: HerHonour #${c.id}\nContent URL: ${c.url}\nPlatform: ${c.platform}\nUploader (public): ${c.uploaderName || "Unknown"} ${c.uploaderProfileUrl}\n`;
@@ -216,7 +286,7 @@ function AppInner({ initialView }: { initialView?: View }) {
   const nav: { id: View; label: string; short: string; icon: ReactNode }[] = [
     { id: "dashboard", label: "Dashboard", short: "Dashboard", icon: <LayoutDashboard size={20} /> },
     { id: "report", label: "Report a Leak", short: "Report", icon: <Siren size={20} /> },
-    { id: "vault", label: "Hash Vault", short: "Vault", icon: <Fingerprint size={20} /> },
+    { id: "vault", label: "Your Verified Face", short: "Face", icon: <Fingerprint size={20} /> },
     { id: "alerts", label: "Alerts", short: "Alerts", icon: <BellRing size={20} /> },
     { id: "cases", label: "Takedowns", short: "Takedowns", icon: <FileSearch size={20} /> },
     { id: "pricing", label: "Pricing", short: "Pricing", icon: <Crown size={20} /> },
@@ -230,7 +300,7 @@ function AppInner({ initialView }: { initialView?: View }) {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <button type="button" onClick={() => setView("dashboard")} className="flex min-w-0 items-center gap-2 text-left" aria-label="HerHonour dashboard">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><ShieldCheck size={20} /></span>
-            <span className="min-w-0"><span className="font-display block truncate text-2xl font-bold leading-none">HerHonour</span><span className="block truncate text-xs text-[var(--dim)]">{`${data.profile.name} · ${planLabel(data.profile.plan)} plan`}</span></span>
+            <span className="min-w-0"><span className="font-display block truncate text-2xl font-bold leading-none">HerHonour</span><span className="block truncate text-xs text-[var(--dim)]">{`${data.profile.name} · ${planLabel(data.profile.plan)} plan · ${verificationLabel(data.profile.verificationStatus ?? "not_verified")}`}</span></span>
           </button>
           <div className="flex shrink-0 items-center gap-2">
             <button type="button" className={btnPrimary} onClick={() => setView("report")}><Siren size={18} /> Report</button>
@@ -269,7 +339,7 @@ function AppInner({ initialView }: { initialView?: View }) {
 
 function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () => void }) {
   const steps = [
-    { icon: <Fingerprint />, title: "Register your originals", text: "Your photo or video is fingerprinted on your own phone. Only the hash is stored. The original is never uploaded and never shown." },
+    { icon: <Fingerprint />, title: "Verify your face — one photo, one video", text: "One clear face photo and one short face video in good light is enough. They are fingerprinted on your own phone, and we verify you are really you — so no one can open a fake account in another woman's name. The originals are never uploaded and never shown." },
     { icon: <Eye />, title: "We watch for misuse", text: "Monitoring across Google, Instagram, X, Telegram public channels, Reddit and adult sites for your name, handle and keywords." },
     { icon: <BellRing />, title: "You confirm: Yes or No", text: "When something is found, you get an alert. Tap \"Yes, this is me\" and the takedown case opens at once. Tap \"No\" and it is dismissed." },
     { icon: <Scale />, title: "Removal and legal action", text: "Takedown under the IT Act and DMCA, Google de-indexing, evidence preservation, and a cybercrime complaint draft for cybercrime.gov.in." },
@@ -316,6 +386,10 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
           <div className={cardCls}><h3 className="flex items-center gap-2 text-lg font-bold"><Scale size={20} /> Private details, through police</h3><p className="mt-2 leading-relaxed text-[var(--dim)]">IP address, phone and email can only be obtained by police through a legal request to the platform. HerHonour prepares that request and tracks it in your case, so nothing is lost.</p></div>
         </div>
         <div className="mt-10 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
+          <h3 className="text-xl font-bold">Verified, so no one can pretend to be you</h3>
+          <p className="mt-2 leading-relaxed text-[var(--dim)]">Before anyone can scan or open a case, we verify her identity — phone, name, one clear face photo, one short face video, and a profile or ID proof. Only a Verified woman can scan and report. We protect her dignity, not just her photos.</p>
+        </div>
+        <div className="mt-5 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
           <h3 className="text-xl font-bold">Free scan — how it works</h3>
           <p className="mt-2 leading-relaxed text-[var(--dim)]">{FREE_SCAN_RULE}</p>
         </div>
@@ -338,7 +412,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
         <h2 className="font-display mt-12 text-4xl font-bold">Questions, answered plainly</h2>
         <div className="mt-5 space-y-3">
           {[
-            ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored in the registry, so re-uploads can be recognised and blocked. Your original never leaves your phone and is never shown to anyone."],
+            ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored, so re-uploads can be recognised. Your original never leaves your phone and is never shown to anyone. One clear face photo and one short face video is enough — we scan everywhere for that one verified face."],
             ["How fast must platforms remove morphed or intimate content in India?", "Under Rule 3(2)(b) of the IT Rules, 2021, when the woman depicted complains, the platform must remove or disable access within 24 hours. HerHonour's takedown draft cites this rule for you."],
             ["Can you give me the uploader's phone number or IP address?", "No one can legally hand that over directly. Police can obtain IP, phone and email from the platform through a legal request. We record the public details immediately, prepare the legal request, and track it with your cybercrime complaint."],
             ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield, Armour and Agency Armour members get monitoring and priority on paid plans."],
@@ -417,16 +491,26 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
 
 function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
   const checklist = [
-    { done: data.hashes.some((h) => h.status === "active"), label: "Register a hash fingerprint of your originals", view: "vault" as View },
+    { done: (data.profile.verificationStatus ?? "not_verified") === "verified", label: "Get verified — 1 clear face photo + 1 short face video", view: "vault" as View },
+    { done: data.hashes.some((h) => h.status === "active"), label: "Your verified face fingerprint is registered", view: "vault" as View },
     { done: Boolean(data.profile.handle || data.profile.keywords), label: "Set your name, handle and monitoring keywords", view: "alerts" as View },
     { done: data.cases.length > 0, label: "Know how to report a leak in one minute", view: "report" as View },
     { done: data.profile.plan !== "free", label: "Turn on monitoring with Shield or Armour", view: "pricing" as View },
   ];
+  const vStatus = data.profile.verificationStatus ?? "not_verified";
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
+        {vStatus === "verified" ? (
+          <p className="mt-3 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900"><BadgeCheck size={18} /> Verified — your face is protected. You can run scans and open takedown cases.</p>
+        ) : vStatus === "pending" ? (
+          <p className="mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">Verification pending — the HerHonour team is checking your photo, video and proof. Scanning and takedown cases open once you are Verified.</p>
+        ) : (
+          <button type="button" onClick={() => go("vault")} className="mt-3 block w-full rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-left text-sm font-bold leading-relaxed">Get verified to start protection — 1 clear face photo + 1 short face video, plus your profile or ID proof. Only Verified women can scan and open cases. Tap here to verify →</button>
+        )}
+        {vStatus === "rejected" && <p className="mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900">{`Verification was rejected${data.profile.verificationNote ? `: ${data.profile.verificationNote}` : ". Please submit again from Your Verified Face."}`}</p>}
         <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">Your account, cases and hashes are stored only in this browser for now. They are not shared with the HerHonour team yet, and they will be lost if this browser's data is cleared. A shared account is coming — see Pricing for what is live today.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -492,7 +576,8 @@ function ReportForm({ data, done }: { data: State; done: (id: number) => void })
   const submit = (e: FormEvent) => { e.preventDefault(); if (!url.trim()) { setError("Please paste the link where the content appears."); return; } setError(""); mut.mutate(); };
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Report a leak</h1><p className="mt-1 leading-relaxed text-[var(--dim)]">Paste the link. We preserve the evidence record first — URL, date and time — then open your takedown case with ready-to-send IT Act, DMCA, Google and cybercrime drafts.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Report a leak</h1><p className="mt-1 leading-relaxed text-[var(--dim)]">Paste the link. We preserve the evidence record first — URL, date and time — then open your takedown case with ready-to-send IT Act, DMCA, Google and cybercrime drafts.</p>
+      {data.profile.verificationStatus !== "verified" && <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-bold leading-relaxed">Only Verified women can open a takedown case — get verified first from Your Verified Face, so no one can report in another woman's name.</p>}</div>
       <form onSubmit={submit} className={`${cardCls} space-y-4`}>
         <div><label className={labelCls} htmlFor="rep-url">Link where the content appears</label><input id="rep-url" {...FIELDS.reportLeak.url} className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" /></div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -526,7 +611,7 @@ function ReportForm({ data, done }: { data: State; done: (id: number) => void })
           <span><span className="font-bold">Emergency takedown — ₹1,999 for this link</span><span className="block text-sm text-[var(--dim)]">Front of the queue, highest priority. Recorded in your billing. There is no online payment yet — the team confirms payment manually and will contact you.</span></span>
         </label>
         {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
-        <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={mut.isPending}><Siren size={20} /> {mut.isPending ? "Preserving evidence…" : "Preserve evidence and open case"}</button>
+        <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={mut.isPending || data.profile.verificationStatus !== "verified"}><Siren size={20} /> {mut.isPending ? "Preserving evidence…" : "Preserve evidence and open case"}</button>
       </form>
     </div>
   );
@@ -535,6 +620,13 @@ function ReportForm({ data, done }: { data: State; done: (id: number) => void })
 function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
   const [label, setLabel] = useState(""); const [file, setFile] = useState<File | null>(null);
   const [hash, setHash] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  const [sameFace, setSameFace] = useState(false);
+  // One verified face only: 1 photo + 1 video. A second, different face
+  // must not be registered silently — warn and ask the admin to check.
+  const activeHashes = data.hashes.filter((h) => h.status === "active");
+  const hasPhoto = activeHashes.some((h) => h.fileType.startsWith("image/") || h.label === "Verified face photo");
+  const hasVideo = activeHashes.some((h) => h.fileType.startsWith("video/") || h.label === "Verified face video");
+  const secondFace = (file?.type.startsWith("image/") && hasPhoto) || (file?.type.startsWith("video/") && hasVideo);
   const register = useMutation({
     mutationFn: () => api.registerHash({ sessionToken: sessionToken(), label: label || (file?.name ?? "Original"), fileName: file?.name ?? "manual-hash", fileType: file?.type ?? "", fileSize: file?.size ?? 0, sha256: hash }),
     onSuccess: (r) => { refresh(); say(r.duplicate ? "This fingerprint is already in your registry." : "Fingerprint registered. Re-uploads of this original can now be recognised."); setFile(null); setHash(""); setLabel(""); },
@@ -547,21 +639,33 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
   const pick = async (f: File | null) => { setFile(f); setHash(""); if (f) { setBusy(true); setHash(await fileHash(f)); setBusy(false); if (!label) setLabel(f.name.replace(/\.[^.]+$/, "")); } };
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Hash Vault</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">Register the fingerprint of your original photos and videos. The hash is created on your device — the original is never uploaded, never shown. The registry is used to recognise and block re-uploads.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Your verified face</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">One verified face is enough. Register 1 clear face photo and 1 short face video — the fingerprint is created on your device, the originals are never uploaded and never shown. That one face is what we scan everywhere for: deepfake, morphed, leaked and real videos of you. We protect your dignity, not a pile of photos.</p></div>
+      <VerificationForm data={data} refresh={refresh} say={say} />
       <section className={cardCls}>
-        <h2 className="flex items-center gap-2 text-xl font-bold"><Fingerprint /> Register a new fingerprint</h2>
+        <h2 className="flex items-center gap-2 text-xl font-bold"><Fingerprint /> Register a fingerprint — 1 photo + 1 video</h2>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Your verified face is 1 photo and 1 video. {hasPhoto && hasVideo ? "You already have both — replace one only if it is the same face and the earlier one was unclear." : hasPhoto ? "You already have your face photo — now add your face video." : hasVideo ? "You already have your face video — now add your face photo." : "Add your clear face photo first, then your short face video."}</p>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div><label className={labelCls} htmlFor="vault-file">Choose your original photo or video</label><input id="vault-file" type="file" accept="image/*,video/*" className={inputCls} onChange={(e) => pick(e.target.files?.[0] ?? null)} /></div>
           <div><label className={labelCls} htmlFor="vault-label">Name for this original</label><input id="vault-label" {...FIELDS.registerHash.label} className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Film still, profile photo" /></div>
         </div>
         {busy && <p className="mt-3 font-semibold">Creating fingerprint on your device…</p>}
         {hash && <div className="mt-4 rounded-2xl bg-[var(--surface2)] p-4"><p className="text-sm font-bold">SHA-256 fingerprint</p><p className="mt-1 break-all font-mono text-sm">{hash}</p><p className="mt-1 break-all text-sm text-[var(--dim)]">{file ? `${file.name} · ${fmtFileSize(file.size)} · original stays on your device` : "original stays on your device"}</p></div>}
+        {secondFace && (
+          <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4">
+            <p className="font-bold text-amber-900">You already have a {file?.type.startsWith("image/") ? "face photo" : "face video"} registered.</p>
+            <p className="mt-1 text-sm leading-relaxed text-amber-900">One verified face is enough. Registering a different face here would let someone protect a face that is not theirs — the HerHonour team will check it. Only continue if this is the SAME face and your earlier file was unclear.</p>
+            <label className="mt-3 flex cursor-pointer items-start gap-2 font-semibold text-amber-900">
+              <input type="checkbox" className="mt-1 h-5 w-5" checked={sameFace} onChange={(e) => setSameFace(e.target.checked)} />
+              <span>This is the same face — my earlier file was unclear</span>
+            </label>
+          </div>
+        )}
         {error && <p className="mt-3 rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
-        <button type="button" className={`${btnPrimary} mt-4`} disabled={!hash || register.isPending} onClick={() => register.mutate()}><ShieldCheck size={18} /> Register fingerprint</button>
+        <button type="button" className={`${btnPrimary} mt-4`} disabled={!hash || (secondFace && !sameFace) || register.isPending} onClick={() => register.mutate()}><ShieldCheck size={18} /> Register fingerprint</button>
       </section>
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Your registry ({data.hashes.length})</h2>
-        {data.hashes.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>Nothing registered yet. Add your most-shared originals first — profile photos, film stills, reels.</p>}
+        {data.hashes.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>Nothing registered yet. Add your one clear face photo and your one short face video — that is all we need to scan everywhere for you.</p>}
         {data.hashes.map((h) => (
           <article key={h.id} className={cardCls}>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -625,8 +729,9 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
         </fieldset>
         <div className="mt-5 flex flex-wrap gap-3">
           <button type="button" className={btnGhost} disabled={save.isPending} onClick={() => save.mutate()}>Save settings</button>
-          <button type="button" className={btnPrimary} disabled={scan.isPending} onClick={() => scan.mutate()}><Search size={18} /> {scan.isPending ? "Scanning the public web…" : "Run monitoring scan now"}</button>
+          <button type="button" className={btnPrimary} disabled={scan.isPending || data.profile.verificationStatus !== "verified"} onClick={() => scan.mutate()}><Search size={18} /> {scan.isPending ? "Scanning the public web…" : "Run monitoring scan now"}</button>
         </div>
+        {data.profile.verificationStatus !== "verified" && <p className="mt-3 rounded-xl bg-[var(--surface2)] px-3 py-2 text-sm font-semibold">Only Verified women can run a monitoring scan — get verified first from Your Verified Face.</p>}
         {scanMsg && <p className="mt-3 rounded-xl bg-[var(--surface2)] px-3 py-2 font-semibold" role="status">{scanMsg}</p>}
       </section>
       <section className="space-y-3">
@@ -867,6 +972,12 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
     onSuccess: () => { refresh(); say("Artist removed from the roster."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
+  const [verReasons, setVerReasons] = useState<Record<number, string>>({});
+  const reviewVer = useMutation({
+    mutationFn: (v: { verificationId: number; decision: "verified" | "rejected"; reason: string }) => api.reviewVerification({ sessionToken: sessionToken(), ...v }),
+    onSuccess: () => { refresh(); say("Verification decision saved."); },
+    onError: (e) => say(e instanceof Error ? e.message : String(e)),
+  });
   if (isAdmin) {
     return (
       <div className="space-y-5">
@@ -883,6 +994,26 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
               <strong>Case #{c.id}</strong><Chip>{statusLabel(c.status)}</Chip>{c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
               <span className="min-w-0 flex-1 break-all text-sm text-[var(--dim)]">{`${c.ownerName} · ${c.platform} · ${c.url}`}</span>
             </button>))}</div>}
+        </section>
+        <section className={cardCls}>
+          <h2 className="font-display text-3xl font-bold">Identity verifications</h2>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Check the proof before you approve — this is what stops fake accounts in another woman's name. Approve only if the face photo, face video and profile / ID proof clearly show the same woman.</p>
+          {(data.verifications ?? []).length === 0 ? <p className="mt-3 text-[var(--dim)]">No verification requests yet.</p> : <div className="mt-4 space-y-3">{(data.verifications ?? []).map((v) => (
+            <article key={v.id} className="rounded-2xl border border-[var(--border)] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2"><strong>{v.ownerName}</strong><Chip>{verificationLabel(v.status)}</Chip><span className="text-sm text-[var(--dim)]">{fmtDate(v.createdAt)}</span></div>
+              <p className="mt-1 break-all text-sm">{`Proof: ${v.proofType === "profile" ? "Instagram / YouTube profile" : "ID proof"} — ${v.proofLink}`}</p>
+              <p className="mt-1 break-all font-mono text-xs text-[var(--dim)]">{`Face photo hash: ${v.photoHash.slice(0, 24)}… · Face video hash: ${v.videoHash.slice(0, 24)}…`}</p>
+              {v.reason && <p className="mt-1 text-sm text-[var(--dim)]">{`Reason: ${v.reason}`}</p>}
+              {v.status === "pending" && (
+                <div className="mt-3 space-y-2">
+                  <input className={inputCls} value={verReasons[v.id] ?? ""} onChange={(e) => setVerReasons({ ...verReasons, [v.id]: e.target.value })} placeholder="Reason if rejecting (optional for approval)" />
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={btnPrimary} disabled={reviewVer.isPending} onClick={() => reviewVer.mutate({ verificationId: v.id, decision: "verified", reason: "" })}><BadgeCheck size={16} /> Approve — Verified</button>
+                    <button type="button" className={btnGhost} disabled={reviewVer.isPending} onClick={() => reviewVer.mutate({ verificationId: v.id, decision: "rejected", reason: verReasons[v.id] ?? "" })}>Reject</button>
+                  </div>
+                </div>
+              )}
+            </article>))}</div>}
         </section>
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Support tickets</h2>

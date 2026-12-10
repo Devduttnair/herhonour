@@ -29,8 +29,17 @@ type Profile = {
   id: number; name: string; phone: string; pinHash: string;
   accountType: "member" | "agency" | "admin";
   plan: PlanId;
+  // Identity verification: one verified face (1 clear photo + 1 short
+  // video) is what protects a woman's dignity — not a count of photos.
+  // "not_verified" | "pending" | "verified" | "rejected".
+  verificationStatus: string; verificationNote: string;
   publicName: string; handle: string; country: string; keywords: string; platforms: string;
   createdAt: string;
+};
+type VerificationRow = {
+  id: number; profileId: number; status: "pending" | "verified" | "rejected";
+  proofType: string; proofLink: string; photoHash: string; videoHash: string;
+  reason: string; createdAt: string; updatedAt: string;
 };
 type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; code: string; expiresAt: string; createdAt: string };
 type HashRow = { id: number; profileId: number; label: string; fileName: string; fileType: string; fileSize: number; sha256: string; status: "active" | "revoked"; createdAt: string };
@@ -47,6 +56,7 @@ type DB = {
   profiles: Profile[]; otpRequests: OtpRequest[]; hashes: HashRow[]; cases: CaseRow[];
   evidence: EvidenceRow[]; caseEvents: EventRow[]; alerts: AlertRow[];
   subscriptions: SubRow[]; artists: ArtistRow[]; tickets: TicketRow[]; sessions: SessionRow[];
+  verifications: VerificationRow[];
   seq: Record<string, number>;
 };
 
@@ -54,7 +64,8 @@ function emptyDB(): DB {
   return {
     profiles: [], otpRequests: [], hashes: [], cases: [], evidence: [], caseEvents: [],
     alerts: [], subscriptions: [], artists: [], tickets: [], sessions: [],
-    seq: { profile: 1, otp: 1, hash: 1, case: 1, evidence: 1, event: 1, alert: 1, sub: 1, artist: 1, ticket: 1, session: 1 },
+    verifications: [],
+    seq: { profile: 1, otp: 1, hash: 1, case: 1, evidence: 1, event: 1, alert: 1, sub: 1, artist: 1, ticket: 1, session: 1, verification: 1 },
   };
 }
 
@@ -82,6 +93,12 @@ function loadDB(): DB {
             changed = true;
           }
           if (sub.plan === "agency" && sub.amount === 4999) { sub.amount = 9999; changed = true; }
+        }
+        // Identity verification (added 2026-12-10): older stored DBs have
+        // no verifications table and no verificationStatus on profiles.
+        if (!Array.isArray((parsed as unknown as Record<string, unknown>).verifications)) { parsed.verifications = []; changed = true; }
+        for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
+          if (typeof prof.verificationStatus !== "string") { prof.verificationStatus = "not_verified"; prof.verificationNote = ""; changed = true; }
         }
         if (changed) { try { window.localStorage.setItem(DB_KEY, JSON.stringify(parsed)); } catch { /* ignore */ } }
         return parsed;
@@ -114,6 +131,8 @@ async function sha(text: string): Promise<string> {
 function toProfile(p: Profile) {
   return {
     id: p.id, name: p.name, phone: p.phone, accountType: p.accountType, plan: p.plan,
+    verificationStatus: p.verificationStatus ?? "not_verified",
+    verificationNote: p.verificationNote ?? "",
     publicName: p.publicName, handle: p.handle, country: p.country, keywords: p.keywords,
     platforms: p.platforms, createdAt: p.createdAt,
   };
@@ -181,6 +200,7 @@ export const api = {
     const p: Profile = {
       id: nextId(db, "profile"), name: req.name, phone: req.phone, pinHash: req.pinHash,
       accountType, plan,
+      verificationStatus: "not_verified", verificationNote: "",
       publicName: req.name, handle: "", country: "India", keywords: "",
       platforms: "Google,Instagram,X,Telegram,Reddit", createdAt: nowISO(),
     };
@@ -218,8 +238,10 @@ export const api = {
     const subRows = db.subscriptions.filter((s) => s.profileId === me.id).sort((a, b) => b.id - a.id);
     const artistRows = db.artists.filter((a) => a.agencyProfileId === me.id).sort((a, b) => b.id - a.id);
     const ticketRows = (isAdmin ? [...db.tickets] : db.tickets.filter((t) => t.profileId === me.id)).sort((a, b) => b.id - a.id);
+    const verificationRows = (isAdmin ? [...db.verifications] : db.verifications.filter((v) => v.profileId === me.id)).sort((a, b) => b.id - a.id);
     return {
       profile: toProfile(me),
+      verifications: verificationRows.map((v) => ({ id: v.id, profileId: v.profileId, ownerName: nameOf(v.profileId), status: v.status, proofType: v.proofType, proofLink: v.proofLink, photoHash: v.photoHash, videoHash: v.videoHash, reason: v.reason, createdAt: v.createdAt, updatedAt: v.updatedAt })),
       hashes: hashRows.map((h) => ({ id: h.id, label: h.label, fileName: h.fileName, fileType: h.fileType, fileSize: h.fileSize, sha256: h.sha256, status: h.status, createdAt: h.createdAt })),
       cases: caseRows.map((c) => ({ id: c.id, profileId: c.profileId, artistId: c.artistId, ownerName: nameOf(c.profileId), url: c.url, platform: c.platform, contentType: c.contentType, description: c.description, uploaderName: c.uploaderName, uploaderProfileUrl: c.uploaderProfileUrl, status: c.status, priority: c.priority, emergency: c.emergency === 1, proofNote: c.proofNote, legalStatus: c.legalStatus, createdAt: c.createdAt, updatedAt: c.updatedAt })),
       evidence: evRows.map((e) => ({ id: e.id, caseId: e.caseId, url: e.url, capturedAt: e.capturedAt, screenshotName: e.screenshotName, screenshotHash: e.screenshotHash, notes: e.notes, createdAt: e.createdAt })),
@@ -246,6 +268,49 @@ export const api = {
     me.country = (args.country ?? "").trim().slice(0, 60);
     me.keywords = (args.keywords ?? "").trim().slice(0, 300);
     me.platforms = (args.platforms ?? "").trim().slice(0, 200);
+    saveDB(db);
+    return { ok: true };
+  },
+
+  // Identity verification: one verified face (1 clear photo + 1 short
+  // video) is enough to scan everywhere for that face. Verification stops
+  // fake accounts opened in another woman's name. Only a Verified user
+  // can run a monitoring scan or open a takedown case.
+  async submitVerification(args: { sessionToken: string; proofType: string; proofLink: string; photoHash: string; videoHash: string }) {
+    const db = loadDB();
+    const me = await requireProfile(db, args.sessionToken);
+    const photoHash = needStr(args.photoHash, 32, 128, "Face photo fingerprint");
+    const videoHash = needStr(args.videoHash, 32, 128, "Face video fingerprint");
+    const proofType = (args.proofType ?? "").trim().slice(0, 40) || "profile";
+    const proofLink = (args.proofLink ?? "").trim().slice(0, 2000);
+    if (!proofLink) throw new Error("Add your Instagram / YouTube profile link, or your ID proof details, so we can check you are really you.");
+    const existing = db.verifications.filter((v) => v.profileId === me.id).sort((a, b) => b.id - a.id)[0];
+    if (existing && existing.status === "pending") throw new Error("Your verification is already pending. Please wait for the HerHonour team to check it.");
+    if (existing) {
+      existing.status = "pending"; existing.proofType = proofType; existing.proofLink = proofLink;
+      existing.photoHash = photoHash; existing.videoHash = videoHash; existing.reason = ""; existing.updatedAt = nowISO();
+    } else {
+      db.verifications.push({
+        id: nextId(db, "verification"), profileId: me.id, status: "pending",
+        proofType, proofLink, photoHash, videoHash, reason: "", createdAt: nowISO(), updatedAt: nowISO(),
+      });
+    }
+    me.verificationStatus = "pending"; me.verificationNote = "";
+    saveDB(db);
+    return { ok: true };
+  },
+
+  async reviewVerification(args: { sessionToken: string; verificationId: number; decision: "verified" | "rejected"; reason: string }) {
+    const db = loadDB();
+    const me = await requireProfile(db, args.sessionToken);
+    if (me.accountType !== "admin") throw new Error("Only the HerHonour team can approve verifications.");
+    const v = db.verifications.find((x) => x.id === args.verificationId);
+    if (!v) throw new Error("Verification request not found.");
+    v.status = args.decision;
+    v.reason = (args.reason ?? "").trim().slice(0, 500);
+    v.updatedAt = nowISO();
+    const owner = db.profiles.find((p) => p.id === v.profileId);
+    if (owner) { owner.verificationStatus = args.decision; owner.verificationNote = v.reason; }
     saveDB(db);
     return { ok: true };
   },
@@ -284,6 +349,9 @@ export const api = {
   }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
+    if (me.verificationStatus !== "verified") {
+      throw new Error("Complete identity verification first — only Verified women can open a takedown case, so no one can report in another woman's name. Go to Your Verified Face to get verified.");
+    }
     const url = needStr(args.url, 4, 2000, "Link");
     if (args.artistId != null) {
       const owned = db.artists.find((a) => a.id === args.artistId && a.agencyProfileId === me.id);
@@ -362,6 +430,9 @@ export const api = {
   async runMonitoringScan(args: { sessionToken: string }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
+    if (me.verificationStatus !== "verified") {
+      throw new Error("Complete identity verification first — only Verified women can run a monitoring scan. Go to Your Verified Face to get verified.");
+    }
     const terms = [me.publicName || me.name, me.handle, ...me.keywords.split(",").map((k) => k.trim())].filter(Boolean);
     const uniqueTerms = [...new Set(terms)].slice(0, 3);
     if (!uniqueTerms.length) throw new Error("Add your public name or handle in Monitoring settings first.");
