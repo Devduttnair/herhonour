@@ -16,6 +16,7 @@ export const metadata = {
   title: "HerHonour",
   description:
     "If a deepfake, morphed or leaked video of you appears anywhere, HerHonour helps you preserve evidence, get it removed fast, and pursue the uploader through the legal route.",
+  icons: { icon: "/herhonour-logo.png", shortcut: "/favicon.ico", apple: "/herhonour-logo.png" },
   other: { "color-scheme": "light dark" },
 };
 

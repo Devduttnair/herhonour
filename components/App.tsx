@@ -4,12 +4,16 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient
 import {
 ShieldCheck, Siren, Fingerprint, BellRing, FileSearch, Crown, Users, LifeBuoy,
 LayoutDashboard, Eye, Scale, Trash2, Copy, Download, Check, X, Search,
-Lock, Globe2, HeartHandshake, BadgeCheck, Clock3, ChevronRight, LogOut,
+Lock, Globe2, BadgeCheck, Clock3, ChevronRight, LogOut,
 } from "lucide-react";
 import { api, type ApiResponse } from "../lib/api";
 // ADAPTATION: the canonical app imports its hero from its own assets folder.
 // The same hero.webp file is copied verbatim to /public/hero.webp in this repo.
 const heroImg = "/hero.webp";
+// The real HerHonour logo (gold shield, mother holding child in a lotus,
+// "HerHonour" / "PROTECT HER DIGNITY" on burgundy), copied verbatim to
+// /public/herhonour-logo.png. Used in the header, hero, auth and footer.
+const logoImg = "/herhonour-logo.png";
 // ADAPTATION: the canonical app uses the Hatch space-sdk field macro to
 // generate input props. On Vercel those props are plain empty objects;
 // validation and error messages live in lib/api.ts, exactly as in the
@@ -302,7 +306,7 @@ function AppInner({ initialView }: { initialView?: View }) {
       <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg)]/95 pt-safe backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <button type="button" onClick={() => setView("dashboard")} className="flex min-w-0 items-center gap-2 text-left" aria-label="HerHonour dashboard">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><ShieldCheck size={20} /></span>
+            <img src={logoImg} alt="HerHonour logo" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
             <span className="min-w-0"><span className="font-display block truncate text-2xl font-bold leading-none">HerHonour</span><span className="block truncate text-xs text-[var(--dim)]">{`${data.profile.name} · ${planLabel(data.profile.plan)} plan · ${verificationLabel(data.profile.verificationStatus ?? "not_verified")}`}</span></span>
           </button>
           <div className="flex shrink-0 items-center gap-2">
@@ -350,11 +354,12 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
   return (
     <main>
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-        <span className="flex items-center gap-2"><span className="grid h-10 w-10 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><ShieldCheck size={20} /></span><span className="font-display text-3xl font-bold">HerHonour</span></span>
+        <span className="flex items-center gap-2"><img src={logoImg} alt="HerHonour logo" className="h-10 w-10 shrink-0 rounded-xl object-cover" /><span className="font-display text-3xl font-bold">HerHonour</span></span>
         <button type="button" className={btnGhost} onClick={onStart}>Log in</button>
       </div>
       <section className="mx-auto grid max-w-6xl items-center gap-8 px-4 pb-10 pt-4 md:grid-cols-2">
         <div>
+          <img src={logoImg} alt="HerHonour — Protect Her Dignity" className="mb-5 w-36 rounded-2xl border border-[var(--border)] object-cover" />
           <p className="font-semibold text-[var(--accent2)]">For actresses, influencers — and every woman, everywhere.</p>
           <h1 className="font-display mt-3 text-5xl font-bold leading-[1.05] md:text-6xl">Every woman is a mother, a life giver. We protect her dignity.</h1>
           <p className="mt-5 text-lg leading-relaxed text-[var(--dim)]">If a deepfake, morphed or leaked video of you appears anywhere, HerHonour helps you preserve evidence, get it removed fast, and pursue the uploader through the legal route.</p>
@@ -424,7 +429,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
           ))}
         </div>
         <div className="mt-12 text-center">
-          <HeartHandshake className="mx-auto text-[var(--accent2)]" size={36} />
+          <img src={logoImg} alt="HerHonour — Protect Her Dignity" className="mx-auto w-28 rounded-2xl border border-[var(--border)] object-cover" />
           <p className="font-display mt-3 text-3xl font-bold">Her honour is not negotiable.</p>
           <button type="button" className={`${btnPrimary} mt-5 px-7 py-3 text-lg`} onClick={onStart}>Protect my dignity — free</button>
         </div>
@@ -452,7 +457,7 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
     <main className="mx-auto max-w-xl px-4 py-8">
       <button type="button" className={btnGhost} onClick={onBack}>← Back</button>
       <div className="mt-6 text-center">
-        <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"><ShieldCheck size={28} /></span>
+        <img src={logoImg} alt="HerHonour logo" className="mx-auto h-14 w-14 rounded-2xl object-cover" />
         <h1 className="font-display mt-3 text-4xl font-bold">{mode === "signup" ? "Start your protection" : "Welcome back"}</h1>
         <p className="mt-1 text-[var(--dim)]">Phone number and a private PIN. That is all we ask.</p>
       </div>
