@@ -51,7 +51,7 @@ type VerificationRow = {
 };
 type OtpRequest = { id: number; name: string; phone: string; pinHash: string; accountType: "member" | "agency"; plan: string; code: string; expiresAt: string; createdAt: string };
 type HashRow = { id: number; profileId: number; label: string; fileName: string; fileType: string; fileSize: number; sha256: string; status: "active" | "revoked"; createdAt: string };
-type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string };
+type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "opened" | "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string };
 type EvidenceRow = { id: number; caseId: number; url: string; capturedAt: string; screenshotName: string; screenshotHash: string; notes: string; createdAt: string };
 type EventRow = { id: number; caseId: number; label: string; note: string; createdAt: string };
 type AlertRow = { id: number; profileId: number; title: string; url: string; source: string; snippet: string; status: "pending" | "confirmed" | "dismissed"; createdAt: string };
@@ -109,6 +109,24 @@ function loadDB(): DB {
         // verification they simply re-verify instantly, so drop them
         // and reset those profiles to not_verified.
         if (!Array.isArray((parsed as unknown as Record<string, unknown>).verifications)) { parsed.verifications = []; changed = true; }
+        // Case status (2026-12-10): cases used to be labelled
+        // "Submitted" the moment they were created, although nothing
+        // had been sent to any platform. A case is only Submitted once
+        // the draft has actually been sent and that submission is
+        // recorded with proof, so stored cases with no submission
+        // proof are relabelled "Case opened", with their timeline
+        // event relabelled the same way.
+        for (const c of (parsed.cases as unknown as Record<string, unknown>[]) ?? []) {
+          if (c.status === "submitted" && !(typeof c.proofNote === "string" && c.proofNote.trim())) {
+            c.status = "opened"; changed = true;
+          }
+        }
+        for (const ev of (parsed.caseEvents as unknown as Record<string, unknown>[]) ?? []) {
+          if (ev.label === "Submitted") {
+            const c = (parsed.cases as unknown as Record<string, unknown>[]).find((x) => x.id === ev.caseId);
+            if (c && c.status === "opened") { ev.label = "Case opened"; changed = true; }
+          }
+        }
         parsed.verifications = (parsed.verifications as VerificationRow[]).filter((v) => v.status === "verified");
         for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
           if (typeof prof.verificationStatus !== "string" || (prof.verificationStatus !== "verified" && prof.verificationStatus !== "not_verified")) { prof.verificationStatus = "not_verified"; prof.verificationNote = ""; changed = true; }
@@ -287,7 +305,7 @@ export const api = {
       tickets: ticketRows.map((t) => ({ id: t.id, profileId: t.profileId, ownerName: nameOf(t.profileId), category: t.category, subject: t.subject, message: t.message, status: t.status, reply: t.reply, createdAt: t.createdAt })),
       stats: {
         members: db.profiles.length,
-        openCases: caseRows.filter((c) => c.status === "submitted" || c.status === "in_review").length,
+        openCases: caseRows.filter((c) => c.status === "opened" || c.status === "submitted" || c.status === "in_review").length,
         removed: caseRows.filter((c) => c.status === "removed").length,
         pendingAlerts: alertRows.filter((a) => a.status === "pending").length,
         hashes: hashRows.filter((h) => h.status === "active").length,
@@ -329,7 +347,7 @@ export const api = {
     if (videoHash.length < 32) throw new Error("Add a short face video — we need one short video showing your face clearly.");
     const proofType = (args.proofType ?? "").trim().slice(0, 40) || "profile";
     const proofLink = (args.proofLink ?? "").trim().slice(0, 2000);
-    if (!proofLink) throw new Error("Add your Instagram / YouTube profile link, or your ID proof details, so we can check the proof matches this account.");
+    if (!proofLink) throw new Error("Add your Instagram / YouTube profile link, or your ID proof details, so we have proof on record for this account.");
     if (proofType === "profile") {
       const lower = proofLink.toLowerCase();
       const okLink = /^https?:\/\//.test(lower) && (lower.includes("instagram.com") || lower.includes("youtube.com") || lower.includes("youtu.be"));
@@ -403,7 +421,7 @@ export const api = {
       contentType: args.contentType, description: (args.description ?? "").trim().slice(0, 2000),
       uploaderName: (args.uploaderName ?? "").trim().slice(0, 120),
       uploaderProfileUrl: (args.uploaderProfileUrl ?? "").trim().slice(0, 2000),
-      status: "submitted", priority: args.emergency ? "emergency" : "high",
+      status: "opened", priority: args.emergency ? "emergency" : "high",
       emergency: args.emergency ? 1 : 0, proofNote: "", legalStatus: "none",
       createdAt: nowISO(), updatedAt: nowISO(),
     });
@@ -413,7 +431,7 @@ export const api = {
       notes: "Evidence preserved at report time", createdAt: nowISO(),
     });
     db.caseEvents.push({
-      id: nextId(db, "event"), caseId: id, label: "Submitted",
+      id: nextId(db, "event"), caseId: id, label: "Case opened",
       note: args.emergency ? "Emergency takedown requested" : "Report received and evidence preserved", createdAt: nowISO(),
     });
     if (args.emergency) {
@@ -427,7 +445,7 @@ export const api = {
   },
 
   async updateCase(args: {
-    sessionToken: string; caseId: number; status: "submitted" | "in_review" | "removed" | "rejected";
+    sessionToken: string; caseId: number; status: "opened" | "submitted" | "in_review" | "removed" | "rejected";
     proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; note: string;
   }) {
     const db = loadDB();
@@ -439,6 +457,13 @@ export const api = {
     // marked Removed without a removal proof (link or note), or the
     // "Links removed" count would be a claim with no evidence behind it.
     const proof = (args.proofNote ?? "").trim();
+    // Submitted means actually submitted: only with proof that the
+    // draft was sent to the platform (confirmation, reference number
+    // or link). Creating a case only opens it — it does not submit
+    // anything anywhere.
+    if (args.status === "submitted" && !proof) {
+      throw new Error("Add proof you submitted it first — the platform confirmation, reference number or link. A case is only Submitted once the draft has actually been sent to the platform.");
+    }
     if (args.status === "removed" && !proof) {
       throw new Error("Add proof of removal first — a link or a note showing the platform confirmed removal. A case cannot be marked Removed without proof.");
     }
@@ -446,7 +471,7 @@ export const api = {
     c.proofNote = proof.slice(0, 1000);
     c.legalStatus = args.legalStatus;
     c.updatedAt = nowISO();
-    const label = args.status === "in_review" ? "In Review" : args.status === "removed" ? "Removed" : args.status === "rejected" ? "Rejected by platform" : "Submitted";
+    const label = args.status === "opened" ? "Case opened" : args.status === "in_review" ? "In Review" : args.status === "removed" ? "Removed" : args.status === "rejected" ? "Rejected by platform" : "Submitted";
     db.caseEvents.push({
       id: nextId(db, "event"), caseId: args.caseId, label,
       note: (args.note ?? "").trim().slice(0, 1000) || c.proofNote, createdAt: nowISO(),
@@ -524,7 +549,7 @@ export const api = {
       db.cases.push({
         id: caseId, profileId: me.id, artistId: null, url: a.url, platform: a.source || "Web",
         contentType: "other", description: `Confirmed from monitoring alert: ${a.title}`, uploaderName: "",
-        uploaderProfileUrl: "", status: "submitted", priority: "high", emergency: 0, proofNote: "",
+        uploaderProfileUrl: "", status: "opened", priority: "high", emergency: 0, proofNote: "",
         legalStatus: "none", createdAt: nowISO(), updatedAt: nowISO(),
       });
       db.evidence.push({
@@ -532,7 +557,7 @@ export const api = {
         screenshotHash: "", notes: "Preserved from monitoring alert", createdAt: nowISO(),
       });
       db.caseEvents.push({
-        id: nextId(db, "event"), caseId, label: "Submitted", note: "Opened from confirmed monitoring alert", createdAt: nowISO(),
+        id: nextId(db, "event"), caseId, label: "Case opened", note: "Opened from confirmed monitoring alert", createdAt: nowISO(),
       });
     }
     saveDB(db);

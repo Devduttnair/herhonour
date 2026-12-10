@@ -140,7 +140,10 @@ function fmtDate(iso: string) {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 function statusLabel(s: string) {
-  return ({ submitted: "Submitted", in_review: "In Review", removed: "Removed", rejected: "Rejected", pending: "Pending", confirmed: "Confirmed", dismissed: "Dismissed", active: "Active", revoked: "Revoked", pending_payment: "Payment pending", cancelled: "Cancelled", open: "Open", answered: "Answered", closed: "Closed", none: "Not started", requested: "Requested", filed: "Filed with police", received: "Received" } as Record<string, string>)[s] ?? s;
+  // A case is "Case opened" when it is created. "Submitted" is only
+  // used once the draft has actually been sent to a platform and that
+  // submission is recorded with proof (see updateCase in lib/api.ts).
+  return ({ opened: "Case opened", submitted: "Submitted", in_review: "In Review", removed: "Removed", rejected: "Rejected", pending: "Pending", confirmed: "Confirmed", dismissed: "Dismissed", active: "Active", revoked: "Revoked", pending_payment: "Payment pending", cancelled: "Cancelled", open: "Open", answered: "Answered", closed: "Closed", none: "Not started", requested: "Requested", filed: "Filed with police", received: "Received" } as Record<string, string>)[s] ?? s;
 }
 function planLabel(p: string) {
   return ({ free: "Suraksha Basic", shield: "Shield", armour: "Armour", agency: "Agency Armour", emergency: "Emergency" } as Record<string, string>)[p] ?? p;
@@ -157,7 +160,7 @@ function fmtFileSize(bytes: number): string {
 }
 function statusColor(s: string) {
   if (s === "removed" || s === "active" || s === "confirmed" || s === "answered") return "bg-emerald-100 text-emerald-900";
-  if (s === "in_review" || s === "pending" || s === "pending_payment" || s === "open") return "bg-amber-100 text-amber-900";
+  if (s === "in_review" || s === "pending" || s === "pending_payment" || s === "open" || s === "opened") return "bg-amber-100 text-amber-900";
   if (s === "rejected" || s === "dismissed" || s === "revoked" || s === "cancelled") return "bg-rose-100 text-rose-900";
   return "bg-[var(--surface2)] text-[var(--text)]";
 }
@@ -175,7 +178,7 @@ async function fileHash(file: File): Promise<string> {
 // let a synthetic placeholder pass verification. Before a file counts
 // for verification we check it actually decodes as a photo or a video
 // of a sensible size. This still does NOT prove the face is live or
-// that it matches the proof profile — see the note in
+// that it is the face on the proof profile — see the note in
 // VerificationForm. Face detection is attempted only when the browser
 // ships it (Chrome's FaceDetector); it is absent in this Chromium,
 // in Safari and in Firefox, so it is a bonus, never a requirement,
@@ -298,7 +301,7 @@ function verificationLabel(s: string) {
 // Identity verification: one verified face — 1 clear face photo + 1 short
 // face video in good light — is enough to register a verified face.
 // We check that the photo and video are real files that decode, and
-// that the profile or ID proof matches the name on the account.
+// that a profile link or ID proof details were given.
 // HONEST LIMIT: this does NOT check liveness and it does NOT match
 // the face in the photo to the face on the proof profile. A drawing,
 // a photo of a photo, or someone else's photo can still pass, because
@@ -328,7 +331,7 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
       if (video) await api.registerHash({ sessionToken: sessionToken(), label: "Verified face video", fileName: video.name, fileType: video.type, fileSize: video.size, sha256: videoHash });
       return api.submitVerification({ sessionToken: sessionToken(), proofType, proofLink, photoHash, videoHash });
     },
-    onSuccess: () => { refresh(); say("Verified — your photo, video and proof were checked and match. This check does not include liveness or face matching yet."); },
+    onSuccess: () => { refresh(); say("Verified — your photo, video and proof were checked as real files. This check does not check liveness and does not match faces."); },
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
   const pickPhoto = async (f: File | null) => {
@@ -351,7 +354,7 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
     <section className={cardCls}>
       <h2 className="flex items-center gap-2 text-xl font-bold"><BadgeCheck /> Get verified — one face is enough</h2>
       <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — your verified face is registered to this account, so only you can scan and report in your name. The scan itself searches the public web for your name, handle and keywords, never by your face fingerprint.</p>
-      <p className="mt-2 leading-relaxed text-[var(--dim)]">What verification checks: that your photo and video are real files that open as a photo and a video, and that your profile or ID proof matches the name on this account. It does <strong>not</strong> check liveness, and it does <strong>not</strong> match the face in the photo to the face on your profile — that needs a face-match service, which is not connected yet. Until then, Verified means your proof was submitted and matched, not a guarantee the face is live.</p>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">What verification checks: that your photo and video are real files that open as a photo and a video, and that a profile link or ID proof details were given. It does <strong>not</strong> check liveness, and it does <strong>not</strong> match faces — it does not match the face in the photo to the face on your profile. That needs a face-match service, which is not connected yet. Until then, Verified means your photo, video and proof were checked as real files, not a guarantee the face is live.</p>
       <p className="mt-2 font-semibold">Status: <Chip>{verificationLabel(status)}</Chip></p>
       {status === "verified" && <p className="mt-2 font-semibold text-emerald-700">You are Verified. You can run monitoring scans and open takedown cases.</p>}
       {status !== "verified" && (
@@ -379,7 +382,7 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
           <button type="button" className={btnPrimary} disabled={!photoHash || !videoHash || Boolean(mediaError) || differentFace || submit.isPending} onClick={() => { setError(""); submit.mutate(); }}>
             <BadgeCheck size={18} /> {submit.isPending ? "Verifying…" : "Verify me now — automatic"}
           </button>
-          <p className="text-sm text-[var(--dim)]">Verification is automatic — no admin approval, no waiting. If your photo, video and proof are correct, you are Verified at once and can scan right away. It checks your files and proof — it does not check liveness or match your face to your profile yet.</p>
+          <p className="text-sm text-[var(--dim)]">Verification is automatic — no admin approval, no waiting. If your photo, video and proof are correct, you are Verified at once and can scan right away. It checks your files and proof as real files — it does not check liveness and does not match faces.</p>
           {(!photoHash || !videoHash) && <p className="text-sm text-[var(--dim)]">Add both your face photo and your face video to verify.</p>}
         </div>
       )}
@@ -620,7 +623,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
         </div>
         <div className="mt-10 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
           <h3 className="text-xl font-bold">Verified, so no one can pretend to be you</h3>
-          <p className="mt-2 leading-relaxed text-[var(--dim)]">Before anyone can scan or open a case, we verify her identity — phone, name, one clear face photo, one short face video, and a profile or ID proof. Only a Verified woman can scan and report. Verification checks that the photo, video and proof match the account; it does not check liveness or match the face to the profile yet — that needs a face-match service. We protect her dignity, not just her photos.</p>
+          <p className="mt-2 leading-relaxed text-[var(--dim)]">Before anyone can scan or open a case, we verify her identity — phone, name, one clear face photo, one short face video, and a profile or ID proof. Only a Verified woman can scan and report. Verification checks that the photo and video are real files and that a proof link or ID proof details were given; it does not check liveness and does not match faces — that needs a face-match service. We protect her dignity, not just her photos.</p>
         </div>
         <div className="mt-5 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
           <h3 className="text-xl font-bold">Free scan — how it works</h3>
@@ -646,7 +649,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
         <div className="mt-5 space-y-3">
           {[
             ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored, so re-uploads can be recognised. Your original never leaves your phone and is never shown to anyone. One clear face photo and one short face video is enough to register your verified face. The scan searches the public web for your name, handle and keywords, never by your face fingerprint."],
-            ["Does verification prove the face is live and really mine?", "No — not yet, and we will not pretend it does. Verification checks that your photo and video are real files that open as a photo and a video, and that your profile or ID proof matches the name on the account. It does not do a liveness check and it does not match the face in the photo to the face on your profile. A drawing or a photo of a photo can still pass. A real liveness and face-match check needs a face-match service, which is not connected yet. Until then, Verified means your proof was submitted and matched."],            ["Does the scan search by my face or my face fingerprint?", "No. Your face fingerprint (SHA-256 hash) is a fingerprint of your own file, and no search engine indexes by that hash, so it cannot be searched on the public web. The scan searches by your verified name, handle and keywords. Face matching against the public web needs a real image-search API key, which is not connected yet."],
+            ["Does verification prove the face is live and really mine?", "No — not yet, and we will not pretend it does. Verification checks that your photo and video are real files that open as a photo and a video, and that a profile link or ID proof details were given. It does not do a liveness check and it does not match faces. A drawing or a photo of a photo can still pass. A real liveness and face-match check needs a face-match service, which is not connected yet. Until then, Verified means your photo, video and proof were checked as real files."],            ["Does the scan search by my face or my face fingerprint?", "No. Your face fingerprint (SHA-256 hash) is a fingerprint of your own file, and no search engine indexes by that hash, so it cannot be searched on the public web. The scan searches by your verified name, handle and keywords. Face matching against the public web needs a real image-search API key, which is not connected yet."],
             ["How fast must platforms remove morphed or intimate content in India?", "Under Rule 3(2)(b) of the IT Rules, 2021, when the woman depicted complains, the platform must remove or disable access within 24 hours. HerHonour's takedown draft cites this rule for you."],
             ["Can you give me the uploader's phone number or IP address?", "No one can legally hand that over directly. Police can obtain IP, phone and email from the platform through a legal request. We record the public details immediately, prepare the legal request, and track it with your cybercrime complaint."],
             ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield, Armour and Agency Armour members get monitoring and priority on paid plans."],
@@ -802,7 +805,7 @@ function Dashboard({ data, go }: { data: State; go: (v: View) => void }) {
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Latest cases</h2>
           {data.cases.length === 0
-            ? <div className="mt-4"><p className="leading-relaxed text-[var(--dim)]">No cases yet — and we pray it stays that way. If a link ever appears, report it and we will track Submitted, In Review and Removed with proof.</p><button type="button" className={`${btnPrimary} mt-4`} onClick={() => go("report")}><Siren size={18} /> Report a leak</button></div>
+            ? <div className="mt-4"><p className="leading-relaxed text-[var(--dim)]">No cases yet — and we pray it stays that way. If a link ever appears, report it and we will track Case opened, Submitted, In Review and Removed with proof.</p><button type="button" className={`${btnPrimary} mt-4`} onClick={() => go("report")}><Siren size={18} /> Report a leak</button></div>
             : <div className="mt-4 space-y-3">{data.cases.slice(0, 4).map((c) => (
               <button key={c.id} type="button" onClick={() => go("cases")} className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 text-left">
                 <span className="min-w-0 flex-1"><span className="block truncate font-bold">{`Case #${c.id} · ${c.platform}`}</span><span className="block break-all text-sm text-[var(--dim)]">{c.url}</span></span>
@@ -1049,11 +1052,11 @@ function Cases({ data, refresh, say, go }: { data: State; refresh: () => void; s
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h1 className="font-display text-4xl font-bold">Takedown tracking</h1><p className="mt-1 text-[var(--dim)]">Every case moves Submitted → In Review → Removed, with proof and preserved evidence.</p></div>
+        <div><h1 className="font-display text-4xl font-bold">Takedown tracking</h1><p className="mt-1 text-[var(--dim)]">Every case moves Case opened → Submitted → In Review → Removed, with proof and preserved evidence. A case is only Submitted once you have actually sent the draft to the platform and recorded proof of that.</p></div>
         <button type="button" className={btnPrimary} onClick={() => go("report")}><Siren size={18} /> Report a leak</button>
       </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter cases">
-        {[["all", "All"], ["submitted", "Submitted"], ["in_review", "In Review"], ["removed", "Removed"], ["rejected", "Rejected"]].map(([id, label]) => (
+        {[["all", "All"], ["opened", "Case opened"], ["submitted", "Submitted"], ["in_review", "In Review"], ["removed", "Removed"], ["rejected", "Rejected"]].map(([id, label]) => (
           <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id ?? "all")} className={`rounded-full border px-4 py-2 font-bold ${filter === id ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>{label}</button>
         ))}
       </div>
@@ -1072,13 +1075,20 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
   const [note, setNote] = useState("");
   const [draftKind, setDraftKind] = useState("it");
   const [copiedKind, setCopiedKind] = useState<string | null>(null);
+  // Download feedback lives here, next to the buttons: the top-of-page
+  // notice from say() is off-screen when a case card is open further
+  // down, so a tap that did download a file looked like it did
+  // nothing. These states show "Downloaded" on the button itself and
+  // a short message under it, naming the file to look for.
+  const [downloadedDraft, setDownloadedDraft] = useState<string | null>(null);
+  const [downloadedEvidence, setDownloadedEvidence] = useState(false);
   const [updateError, setUpdateError] = useState("");
   const [evUrl, setEvUrl] = useState(""); const [evNotes, setEvNotes] = useState("");
   const ev = data.evidence.filter((e) => e.caseId === c.id);
   const events = data.events.filter((e) => e.caseId === c.id);
   const artist = data.artists.find((a) => a.id === c.artistId);
   const update = useMutation({
-    mutationFn: () => api.updateCase({ sessionToken: sessionToken(), caseId: c.id, status: status as "submitted" | "in_review" | "removed" | "rejected", proofNote, legalStatus: legalStatus as "none" | "requested" | "filed" | "received", note }),
+    mutationFn: () => api.updateCase({ sessionToken: sessionToken(), caseId: c.id, status: status as "opened" | "submitted" | "in_review" | "removed" | "rejected", proofNote, legalStatus: legalStatus as "none" | "requested" | "filed" | "received", note }),
     onSuccess: () => { refresh(); setNote(""); say(`Case #${c.id} updated: ${statusLabel(status)}.`); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
@@ -1090,7 +1100,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
   const draft = draftFor(draftKind, c, data.profile.name, data.profile.phone);
   const mailto = draftMailto(draftKind, c, draft);
   const links = submissionLinks(draftKind, c.platform);
-  const steps = ["submitted", "in_review", "removed"];
+  const steps = ["opened", "submitted", "in_review", "removed"];
   const stepIdx = steps.indexOf(c.status);
   return (
     <article className={cardCls}>
@@ -1136,10 +1146,11 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
             <textarea id={`draft-${c.id}`} className={`${inputCls} mt-3 font-mono text-sm`} rows={12} readOnly value={draft} />
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className={btnPrimary} onClick={async () => { await navigator.clipboard.writeText(draft); setCopiedKind(draftKind); say("Draft copied. Paste it into the platform grievance form or email."); window.setTimeout(() => setCopiedKind((k) => (k === draftKind ? null : k)), 3000); }}>{copiedKind === draftKind ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy draft</>}</button>
-              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-case-${c.id}-${draftKind}.txt`, draft); say(ok ? "Draft downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy draft instead, then paste it into a note or email."); }}><Download size={16} /> Download</button>
+              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-case-${c.id}-${draftKind}.txt`, draft); if (ok) { setDownloadedDraft(draftKind); window.setTimeout(() => setDownloadedDraft((k) => (k === draftKind ? null : k)), 5000); } say(ok ? "Draft downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy draft instead, then paste it into a note or email."); }}>{downloadedDraft === draftKind ? <><Check size={16} /> Downloaded</> : <><Download size={16} /> Download draft as .txt</>}</button>
               {mailto && <a className={btnGhost} href={mailto}>Email this draft</a>}
               {draftKind === "cyber" && <span className="self-center text-sm font-semibold text-[var(--dim)]">File it at cybercrime.gov.in → Report Women/Child Related Crime</span>}
             </div>
+            {downloadedDraft === draftKind && <p className="mt-2 rounded-xl bg-emerald-100 px-3 py-2 font-semibold text-emerald-900" role="status">Downloaded — check your Downloads folder for {`herhonour-case-${c.id}-${draftKind}.txt`}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               {links.map((l) => (
                 <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className={btnGhost}>{l.label} ↗</a>
@@ -1150,7 +1161,8 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
           <section>
             <h3 className="font-display text-2xl font-bold">Preserved evidence ({ev.length})</h3>
             <div className="mt-3">
-              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-evidence-case-${c.id}.txt`, evidenceText(c, data)); say(ok ? "Evidence file downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy on the draft above, or take a screenshot of this case, and try again."); }}><Download size={16} /> Download evidence file</button>
+              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-evidence-case-${c.id}.txt`, evidenceText(c, data)); if (ok) { setDownloadedEvidence(true); window.setTimeout(() => setDownloadedEvidence(false), 5000); } say(ok ? "Evidence file downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy on the draft above, or take a screenshot of this case, and try again."); }}>{downloadedEvidence ? <><Check size={16} /> Downloaded</> : <><Download size={16} /> Download evidence file</>}</button>
+              {downloadedEvidence && <p className="mt-2 rounded-xl bg-emerald-100 px-3 py-2 font-semibold text-emerald-900" role="status">Downloaded — check your Downloads folder for {`herhonour-evidence-case-${c.id}.txt`}</p>}
               <p className="mt-2 text-sm text-[var(--dim)]">A timestamped record for this case: URL, platform, uploader public details, date and time reported, screenshot name and hash, all case events and verification status.</p>
             </div>
             <div className="mt-3 space-y-2">
@@ -1177,17 +1189,17 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
                 ))}
               </ol>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); if (status === "removed" && !proofNote.trim()) { setUpdateError("Proof of removal is required to mark a case Removed. Add a link or a note showing the platform confirmed removal."); return; } setUpdateError(""); update.mutate(); }} className="space-y-3 rounded-2xl border border-[var(--border)] p-4">
+            <form onSubmit={(e) => { e.preventDefault(); if (status === "submitted" && !proofNote.trim()) { setUpdateError("Add proof you submitted it — the platform confirmation, reference number or link. A case is only Submitted once you have actually sent the draft to the platform."); return; } if (status === "removed" && !proofNote.trim()) { setUpdateError("Proof of removal is required to mark a case Removed. Add a link or a note showing the platform confirmed removal."); return; } setUpdateError(""); update.mutate(); }} className="space-y-3 rounded-2xl border border-[var(--border)] p-4">
               <h3 className="font-bold">Update this case</h3>
               <div><label className={labelCls} htmlFor={`st-${c.id}`}>Status</label>
-                <select id={`st-${c.id}`} className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as "submitted" | "in_review" | "removed" | "rejected")}>
-                  <option value="submitted">Submitted</option><option value="in_review">In Review</option><option value="removed">Removed</option><option value="rejected">Rejected by platform</option>
+                <select id={`st-${c.id}`} className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as "opened" | "submitted" | "in_review" | "removed" | "rejected")}>
+                  <option value="opened">Case opened — draft ready</option><option value="submitted">Submitted to platform</option><option value="in_review">In Review</option><option value="removed">Removed</option><option value="rejected">Rejected by platform</option>
                 </select></div>
               <div><label className={labelCls} htmlFor={`legal-${c.id}`}>Private uploader details (police legal request)</label>
                 <select id={`legal-${c.id}`} className={inputCls} value={legalStatus} onChange={(e) => setLegalStatus(e.target.value as "none" | "requested" | "filed" | "received")}>
                   <option value="none">Not started</option><option value="requested">Requested</option><option value="filed">Filed with police</option><option value="received">Received from platform</option>
                 </select></div>
-              <div><label className={labelCls} htmlFor={`proof-${c.id}`}>{status === "removed" ? "Proof of removal - link or note, required" : "Removal proof / confirmation"}</label><textarea id={`proof-${c.id}`} {...FIELDS.updateCase.proofNote} className={inputCls} rows={2} value={proofNote} onChange={(e) => setProofNote(e.target.value)} placeholder="Platform confirmed removal on…" /></div>
+              <div><label className={labelCls} htmlFor={`proof-${c.id}`}>{status === "removed" ? "Proof of removal - link or note, required" : status === "submitted" ? "Proof you submitted it - link, reference or note, required" : "Submission / removal proof"}</label><textarea id={`proof-${c.id}`} {...FIELDS.updateCase.proofNote} className={inputCls} rows={2} value={proofNote} onChange={(e) => setProofNote(e.target.value)} placeholder="Platform confirmed removal on…" /></div>
               <div><label className={labelCls} htmlFor={`note-${c.id}`}>Timeline note</label><input id={`note-${c.id}`} {...FIELDS.updateCase.note} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Grievance officer replied…" /></div>
               {updateError && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{updateError}</p>}
               <button type="submit" className={`${btnPrimary} w-full`} disabled={update.isPending}>Save case update</button>

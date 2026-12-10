@@ -201,7 +201,15 @@ async function fetchJson(url: string): Promise<unknown> {
 // takedown case. A result is only a real match when the searched name or
 // handle clearly appears in it. Generic words (test, user, demo, sample,
 // example, name, video, photo, official, account) never count on their own.
-const GENERIC = new Set(["test", "user", "users", "demo", "sample", "example", "name", "video", "photo", "photos", "videos", "official", "account", "new", "best", "top", "free", "online", "watch", "download"]);
+// Tightened 2026-12-10: a weak test phrase such as "Test Three" still
+// produced 17 alerts, mostly pages that only contained the word "three".
+// Number words (one, two, three, ...) and common stopwords are generic
+// too, and a multi-token name/handle now needs at least 2 distinctive
+// tokens to match — a single common word is never enough.
+const GENERIC = new Set(["test", "user", "users", "demo", "sample", "example", "name", "video", "photo", "photos", "videos", "official", "account", "new", "best", "top", "free", "online", "watch", "download",
+  "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+  "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
+  "the", "a", "an", "and", "or", "of", "in", "on", "at", "for", "to", "with", "from", "by", "is", "are", "was", "were", "it", "its", "this", "that", "her", "his", "she", "he", "they", "you", "we", "my", "your", "our", "miss", "mr", "mrs", "ms", "dr"]);
 
 function tokensOf(text: string): string[] {
   return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -211,15 +219,22 @@ function isStrong(result: RawResult, term: string): boolean {
   const hay = `${result.title} ${result.snippet}`.toLowerCase();
   const clean = term.replace(/^@+/, "").trim().toLowerCase();
   if (!clean) return false;
+  // Distinctive tokens first: a phrase made only of generic words
+  // ("Test", "Test Three") has none, so it can never be a match —
+  // the full-phrase check below must not let it through on its own.
+  const termTokens = [...new Set(tokensOf(clean))].filter((t) => !GENERIC.has(t) && !/^\d+$/.test(t));
+  if (termTokens.length === 0) return false;
   // The full name/handle phrase appears in the title or snippet.
   if (hay.includes(clean)) return true;
-  const termTokens = [...new Set(tokensOf(clean))].filter((t) => !GENERIC.has(t));
-  if (termTokens.length === 0) return false;
   const hayWords = new Set(tokensOf(hay));
   const hits = termTokens.filter((t) => hayWords.has(t));
-  if (hits.length >= 2) return true;
-  // One distinctive token, and it is in the title itself.
-  if (hits.length === 1 && tokensOf(result.title.toLowerCase()).includes(hits[0])) return true;
+  // A name or handle with 2 or more distinctive tokens needs at least
+  // 2 of them to appear — one common word on its own is not a match.
+  if (termTokens.length >= 2) return hits.length >= 2;
+  // A single-token name/handle is only a match when that one token is
+  // distinctive (at least 5 letters, not a number) and it is in the
+  // title itself, not just somewhere in the snippet.
+  if (hits.length === 1 && termTokens[0].length >= 5 && tokensOf(result.title.toLowerCase()).includes(hits[0])) return true;
   return false;
 }
 

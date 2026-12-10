@@ -84,11 +84,13 @@ create table if not exists cases (
   description text not null default '',
   uploader_name text not null default '',
   uploader_profile_url text not null default '',
-  status text not null default 'submitted' check (status in ('submitted', 'in_review', 'removed', 'rejected')),
+  status text not null default 'opened' check (status in ('opened', 'submitted', 'in_review', 'removed', 'rejected')),
   priority text not null default 'high',
   emergency integer not null default 0,
-  -- Removal proof is REQUIRED before a case may be marked removed
-  -- (lib/api.ts updateCase enforces this; keep the rule here too).
+  -- Removal proof is REQUIRED before a case may be marked removed,
+  -- and submission proof is REQUIRED before a case may be marked
+  -- submitted (lib/api.ts updateCase enforces both; keep the rules
+  -- here too). A case is "Case opened" on creation, not "Submitted".
   proof_note text not null default '',
   legal_status text not null default 'none' check (legal_status in ('none', 'requested', 'filed', 'received')),
   created_at timestamptz not null default now(),
