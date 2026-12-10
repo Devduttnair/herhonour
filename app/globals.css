@@ -34,6 +34,25 @@
 /* QA fix (Dec 2026): at ~443px wide, long URLs and checklist rows could
    push content off the right edge. Nothing may create horizontal scroll. */
 html, body { overflow-x: clip; }
+html { scroll-behavior: smooth; -webkit-tap-highlight-color: transparent; }
+body { text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+/* Mobile polish (Dec 2026): gentle rise-in for cards, soft press states,
+   smooth focus rings. Respects reduced-motion. */
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.rise { animation: rise .45s ease both; }
+button, a { transition: transform .15s ease, background-color .2s ease, border-color .2s ease, box-shadow .2s ease, opacity .2s ease; }
+button:active, a:active { transform: scale(.97); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 640px) {
+  /* Display headings sized for a phone, not a desktop. */
+  h1.font-display { font-size: 30px; line-height: 36px; }
+  h2.font-display { font-size: 26px; line-height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .rise { animation: none; }
+  button, a { transition: none; }
+}
 img, video { max-width: 100%; }
 /* ADAPTATION: the canonical theme gets pt-safe / pb-safe from the
    tailwindcss-safe-area plugin. The same two utilities, defined here,
@@ -41,6 +60,6 @@ img, video { max-width: 100%; }
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
 @layer base {
-  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.5rem; }
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.75rem; }
   input, select, textarea { color: var(--text); }
 }
