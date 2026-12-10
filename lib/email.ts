@@ -1,10 +1,11 @@
-// Real email OTP integration point (Resend free tier first, SMTP fallback).
+// Real email integration point (Resend free tier first, SMTP fallback).
 //
 // Env-gated: when no email key is configured this module is a safe
 // no-op and the app keeps showing the demo email OTP on screen (see
 // lib/api.ts requestOtp / requestEmailOtp). When keys are present,
 // requestOtp sends the email code for real and the app hides the
-// on-screen email code. The OTP value itself is never logged.
+// on-screen email code. The OTP value itself is never logged, and
+// sendEmail never logs the message content.
 //
 // Devdutt must provide ONE of these (Vercel -> Environment Variables,
 // Sensitive):
@@ -27,6 +28,12 @@ export type EmailResult =
   | { sent: true; provider: "resend" | "smtp" }
   | { sent: false; provider?: "resend" | "smtp"; reason: "email_not_configured" | "email_failed" | "email_error" };
 
+export interface EmailMessage {
+  subject: string;
+  text: string;
+  html?: string;
+}
+
 export function emailProvider(): "resend" | "smtp" | null {
   if (process.env.RESEND_API_KEY) return "resend";
   if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
@@ -44,10 +51,9 @@ function emailBody(name: string, code: string): { subject: string; text: string;
   return { subject, text, html };
 }
 
-async function sendViaResend(to: string, code: string, name: string): Promise<EmailResult> {
+async function sendViaResend(to: string, message: EmailMessage): Promise<EmailResult> {
   const key = process.env.RESEND_API_KEY;
   if (!key) return { sent: false, reason: "email_not_configured" };
-  const { subject, text, html } = emailBody(name, code);
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -55,9 +61,9 @@ async function sendViaResend(to: string, code: string, name: string): Promise<Em
       body: JSON.stringify({
         from: process.env.EMAIL_FROM ?? "HerHonour <onboarding@resend.dev>",
         to: [to],
-        subject,
-        text,
-        html,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
       }),
       signal: AbortSignal.timeout(10000),
     });
@@ -68,12 +74,11 @@ async function sendViaResend(to: string, code: string, name: string): Promise<Em
   }
 }
 
-async function sendViaSmtp(to: string, code: string, name: string): Promise<EmailResult> {
+async function sendViaSmtp(to: string, message: EmailMessage): Promise<EmailResult> {
   const host = process.env.SMTP_HOST;
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
   if (!host || !user || !pass) return { sent: false, reason: "email_not_configured" };
-  const { subject, text, html } = emailBody(name, code);
   const port = Number(process.env.SMTP_PORT ?? 587);
   const secure = process.env.SMTP_SECURE === "true" || port === 465;
   try {
@@ -86,9 +91,9 @@ async function sendViaSmtp(to: string, code: string, name: string): Promise<Emai
     await transporter.sendMail({
       from: process.env.SMTP_FROM ?? process.env.EMAIL_FROM ?? user,
       to,
-      subject,
-      text,
-      html,
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
     });
     return { sent: true, provider: "smtp" };
   } catch {
@@ -96,9 +101,20 @@ async function sendViaSmtp(to: string, code: string, name: string): Promise<Emai
   }
 }
 
-export async function sendEmailOtp(to: string, code: string, name: string): Promise<EmailResult> {
+// Generic sender: reuses the same Resend-first / SMTP-fallback logic
+// as the OTP sender. Used by server routes (e.g. /api/alerts/send)
+// for non-OTP mail such as case alerts. Returns
+// { sent: false, reason: "email_not_configured" } when no email key
+// is set. The message content is never logged.
+export async function sendEmail(to: string, subject: string, text: string, html?: string): Promise<EmailResult> {
   const provider = emailProvider();
-  if (provider === "resend") return sendViaResend(to, code, name);
-  if (provider === "smtp") return sendViaSmtp(to, code, name);
+  const message: EmailMessage = { subject, text, html };
+  if (provider === "resend") return sendViaResend(to, message);
+  if (provider === "smtp") return sendViaSmtp(to, message);
   return { sent: false, reason: "email_not_configured" };
+}
+
+export async function sendEmailOtp(to: string, code: string, name: string): Promise<EmailResult> {
+  const { subject, text, html } = emailBody(name, code);
+  return sendEmail(to, subject, text, html);
 }

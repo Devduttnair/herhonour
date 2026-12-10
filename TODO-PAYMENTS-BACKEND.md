@@ -172,3 +172,35 @@ No keys are in this repo and none should ever be committed.
 - [ ] Agency dashboard tested with a real agency account (roster + report for her)
 - [ ] herhonour.com bought on GoDaddy and connected in Vercel → Domains
 - [ ] Trademark check done on ipindia.gov.in (Class 42/45) before filing
+
+## 5. Futuristic build (2026-12-10) — all environment variables, and what is still not real
+
+Server routes and alert plumbing added 2026-12-10: generic email sender (`lib/email.ts` `sendEmail`), WhatsApp Cloud API sender (`lib/whatsapp.ts`), case-alert route (`app/api/alerts/send/route.ts`), scheduled-scan stub (`app/api/cron/scan/route.ts`), face-match stub (`app/api/facematch/route.ts`). Full list in the README ("Futuristic build (2026-12-10)").
+
+### All environment variables needed
+
+- `RESEND_API_KEY` — Resend API key (free tier) for real email OTP and email alerts
+- `EMAIL_FROM` — verified sender for Resend, e.g. `HerHonour <hello@herhonour.com>`
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SECURE` — SMTP mailbox fallback when `RESEND_API_KEY` is absent
+- `MSG91_AUTH_KEY` — MSG91 auth key for real SMS OTP
+- `MSG91_TEMPLATE_ID` — approved MSG91 OTP (DLT) template id
+- `MSG91_SENDER_ID` — approved MSG91 sender id (optional)
+- `WHATSAPP_TOKEN` — WhatsApp Cloud API access token (Meta app, WhatsApp product)
+- `WHATSAPP_PHONE_NUMBER_ID` — phone number id of the WhatsApp business number
+- `WHATSAPP_OTP_TEMPLATE` — approved authentication template name (defaults to `otp`)
+- `FACE_MATCH_API_KEY` — image-search / face-match API key (no provider chosen yet)
+- `CRON_SECRET` — secret for the `x-cron-secret` header on the scheduled-scan endpoint
+- `RAZORPAY_KEY_ID` — Razorpay Key ID for real payments and UPI Autopay
+- `RAZORPAY_KEY_SECRET` — Razorpay Key Secret (Sensitive, server only)
+- `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL for the shared backend
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase anon public key
+- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (Sensitive, server only)
+
+### What is still not real
+
+- **Payments** — Razorpay code is ready and env-gated, but no keys: paid plans and emergency orders only record "Payment pending" and the team confirms payment manually.
+- **Shared backend** — Supabase schema and client are ready and env-gated, but no project: accounts, cases, hashes and tickets still live only in each visitor's browser (localStorage).
+- **Real SMS** — MSG91 sender is ready and env-gated, but no keys: the demo phone OTP stays on screen.
+- **WhatsApp** — WhatsApp Cloud API sender is ready and env-gated, but no token/number: no WhatsApp message is ever sent. Meta charges about Rs 0.115 + GST (about Rs 0.14) per authentication message in India — it is not free.
+- **Face-match** — no provider chosen and no key: the face-match route always answers 503 and no check ever runs. The scan stays name/handle/keyword based.
+- **Scheduled scans** — the cron route is an honest stub: it answers `{ scheduled: false }` and runs no scan. Scans run on demand until the shared backend is live.
