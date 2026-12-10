@@ -169,12 +169,14 @@ export function protectionScore(input: ProtectionScoreInput): {
     { label: "Verified face", done: input.verified, points: 30 },
     { label: "Email verified", done: input.emailVerified, points: 15 },
     { label: "Monitoring scan run in the last 7 days", done: scannedRecently, points: 20 },
-    // No open cases is worth 15. Open cases that are being tracked
-    // in HerHonour still count for 10 — they are being worked on,
-    // not ignored. Only one of the two can apply.
+    // Either branch is worth 15, so the six items always add to
+    // 100 (30 + 15 + 20 + 15 + 10 + 10). No open cases is done
+    // because there is nothing to track; open cases that are being
+    // tracked in HerHonour are also done — they are being worked
+    // on, not ignored. Only one of the two can apply.
     input.openCases === 0
       ? { label: "No open cases", done: true, points: 15 }
-      : { label: "Open cases being tracked", done: true, points: 10 },
+      : { label: "Open cases being tracked", done: true, points: 15 },
     { label: "At least one removal with proof", done: input.removedCases > 0, points: 10 },
     {
       label: "Paid plan with monitoring",

@@ -7,7 +7,7 @@ LayoutDashboard, Eye, Scale, Trash2, Copy, Download, Check, X, Search,
 Lock, Globe2, BadgeCheck, Clock3, ChevronRight, LogOut,
 } from "lucide-react";
 import { api, type ApiResponse } from "../lib/api";
-import { t, type Lang } from "../lib/i18n";
+import { t, tf, type Lang } from "../lib/i18n";
 import {
   deadlineForCase, isOverdue, hoursLeft, escalationDraft, legalRequestDraft,
   protectionScore, evidencePackText, scanIntervalDays, nextScanISO,
@@ -172,9 +172,10 @@ function statusColor(s: string) {
 function Chip({ children, tone }: { children: ReactNode; tone?: string }) {
   return <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${tone ?? statusColor(String(children))}`}>{children}</span>;
 }
-// Language toggle: EN / Hindi / Malayalam. Only the hero,
-// how-it-works steps, Report a Leak, Help danger section and the
-// Dashboard emergency section are translated so far.
+// Language toggle: EN / Hindi / Malayalam. The hero, how-it-works
+// steps, Report a Leak, Help danger section, Dashboard greeting and
+// the Dashboard emergency section are translated. Other pages stay
+// in English for now.
 function LanguageToggle({ lang, onChange }: { lang: Lang; onChange: (l: Lang) => void }) {
   return (
     <span className="flex flex-col items-start gap-0.5">
@@ -185,7 +186,7 @@ function LanguageToggle({ lang, onChange }: { lang: Lang; onChange: (l: Lang) =>
           </button>
         ))}
       </span>
-      <span className="max-w-[220px] text-[11px] leading-tight text-[var(--dim)]">More pages in Hindi and Malayalam are coming. Report, help and emergency are translated now.</span>
+      <span className="max-w-[220px] text-[11px] leading-tight text-[var(--dim)]">Dashboard greeting, Report, help and emergency are translated now. More pages in Hindi and Malayalam are coming.</span>
     </span>
   );
 }
@@ -938,7 +939,7 @@ function Dashboard({ data, go, refresh, lang, onEmergency }: { data: State; go: 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
+        <h1 className="font-display text-4xl font-bold">{tf(lang, "dashboardGreeting", { name: data.profile.name.split(" ")[0] })}</h1>
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
         <p className="mt-1 text-sm text-[var(--dim)]">{data.profile.email ? `Email: ${data.profile.email}${data.profile.emailVerified ? " · verified" : " · not verified yet"}` : "No email on this account yet — add one below."}</p>
         {data.profile.trustedContactName && <p className="mt-1 text-sm text-[var(--dim)]">{`Trusted contact: ${data.profile.trustedContactName}${data.profile.trustedContactPhone ? ` · ${data.profile.trustedContactPhone}` : ""}${data.profile.trustedContactEmail ? ` · ${data.profile.trustedContactEmail}` : ""}`}</p>}
@@ -1015,48 +1016,48 @@ function ReportForm({ data, done, lang, emergencyPreset }: { data: State; done: 
     onSuccess: (r) => done(r.caseId, r.reuploadOfCaseId ?? null),
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
-  const submit = (e: FormEvent) => { e.preventDefault(); if (!url.trim()) { setError("Please paste the link where the content appears."); return; } setError(""); mut.mutate(); };
+  const submit = (e: FormEvent) => { e.preventDefault(); if (!url.trim()) { setError(t(lang, "errorPasteLink")); return; } setError(""); mut.mutate(); };
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div><h1 className="font-display text-4xl font-bold">{t(lang, "reportTitle")}</h1><p className="mt-1 leading-relaxed text-[var(--dim)]">{t(lang, "reportSub")}</p>
-      {data.profile.verificationStatus !== "verified" && <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-bold leading-relaxed">Only Verified women can open a takedown case — get verified first from Your Verified Face, so no one can report in another woman's name.</p>}</div>
+      {data.profile.verificationStatus !== "verified" && <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-bold leading-relaxed">{t(lang, "reportVerifiedOnly")}</p>}</div>
       <form onSubmit={submit} className={`${cardCls} space-y-4`}>
         <div><label className={labelCls} htmlFor="rep-url">{t(lang, "urlLabel")}</label><input id="rep-url" {...FIELDS.reportLeak.url} className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" /></div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className={labelCls} htmlFor="rep-platform">{t(lang, "platformLabel")}</label><select id="rep-platform" className={inputCls} value={platform} onChange={(e) => setPlatform(e.target.value)}>{PLATFORMS.map((p) => <option key={p}>{p}</option>)}</select></div>
           <div><label className={labelCls} htmlFor="rep-type">{t(lang, "whatLabel")}</label>
             <select id="rep-type" className={inputCls} value={contentType} onChange={(e) => setContentType(e.target.value as typeof contentType)}>
-              <option value="deepfake">Deepfake video / image</option><option value="leaked">Real leaked video / image</option>
-              <option value="morphed">Morphed / edited image</option><option value="impersonation">Fake account impersonating me</option><option value="other">Other misuse</option>
+              <option value="deepfake">{t(lang, "ctDeepfake")}</option><option value="leaked">{t(lang, "ctLeaked")}</option>
+              <option value="morphed">{t(lang, "ctMorphed")}</option><option value="impersonation">{t(lang, "ctImpersonation")}</option><option value="other">{t(lang, "ctOther")}</option>
             </select></div>
         </div>
-        {data.artists.length > 0 && <div><label className={labelCls} htmlFor="rep-artist">For which artist?</label>
+        {data.artists.length > 0 && <div><label className={labelCls} htmlFor="rep-artist">{t(lang, "reportArtistLabel")}</label>
           <select id="rep-artist" className={inputCls} value={artistId} onChange={(e) => setArtistId(e.target.value)}>
-            <option value="">Myself / agency</option>{data.artists.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            <option value="">{t(lang, "reportArtistSelf")}</option>{data.artists.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select></div>}
-        <div><label className={labelCls} htmlFor="rep-desc">What happened? (optional)</label><textarea id="rep-desc" {...FIELDS.reportLeak.description} className={inputCls} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="When you saw it, who sent it to you, anything that helps…" /></div>
+        <div><label className={labelCls} htmlFor="rep-desc">{t(lang, "descLabel")}</label><textarea id="rep-desc" {...FIELDS.reportLeak.description} className={inputCls} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t(lang, "descPlaceholder")} /></div>
         <div className="rounded-2xl bg-[var(--surface2)] p-4">
-          <h2 className="font-bold">Uploader — public details</h2>
-          <p className="mt-1 text-sm text-[var(--dim)]">Recorded in your case immediately. Private IP, phone and email come only through a police legal request, which we prepare and track.</p>
+          <h2 className="font-bold">{t(lang, "uploaderTitle")}</h2>
+          <p className="mt-1 text-sm text-[var(--dim)]">{t(lang, "uploaderText")}</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div><label className={labelCls} htmlFor="rep-up">Uploader username</label><input id="rep-up" {...FIELDS.reportLeak.uploaderName} className={inputCls} value={uploaderName} onChange={(e) => setUploaderName(e.target.value)} placeholder="@username" /></div>
-            <div><label className={labelCls} htmlFor="rep-upurl">Uploader profile link</label><input id="rep-upurl" {...FIELDS.reportLeak.uploaderProfileUrl} className={inputCls} value={uploaderProfileUrl} onChange={(e) => setUploaderProfileUrl(e.target.value)} placeholder="https://…" /></div>
+            <div><label className={labelCls} htmlFor="rep-up">{t(lang, "uploaderNameLabel")}</label><input id="rep-up" {...FIELDS.reportLeak.uploaderName} className={inputCls} value={uploaderName} onChange={(e) => setUploaderName(e.target.value)} placeholder="@username" /></div>
+            <div><label className={labelCls} htmlFor="rep-upurl">{t(lang, "uploaderLinkLabel")}</label><input id="rep-upurl" {...FIELDS.reportLeak.uploaderProfileUrl} className={inputCls} value={uploaderProfileUrl} onChange={(e) => setUploaderProfileUrl(e.target.value)} placeholder="https://…" /></div>
           </div>
         </div>
         <div>
-          <label className={labelCls} htmlFor="rep-shot">Screenshot evidence (optional, stays on your device)</label>
+          <label className={labelCls} htmlFor="rep-shot">{t(lang, "screenshotLabel")}</label>
           <input id="rep-shot" type="file" accept="image/*" className={inputCls} onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setShotName(f.name); setShotHash(await fileHash(f)); } }} />
-          {shotName && <p className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold"><BadgeCheck size={16} /> {shotName} fingerprinted. Only its hash is stored.</p>}
+          {shotName && <p className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold"><BadgeCheck size={16} /> {tf(lang, "screenshotFingerprinted", { name: shotName })}</p>}
         </div>
         <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[var(--border)] p-4">
           <input type="checkbox" className="mt-1 h-5 w-5" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} />
-          <span><span className="font-bold">{t(lang, "emergencyLabel")}</span><span className="block text-sm text-[var(--dim)]">Front of the queue, highest priority. Recorded in your billing. There is no online payment yet — the team confirms payment manually and will contact you.</span></span>
+          <span><span className="font-bold">{t(lang, "emergencyLabel")}</span><span className="block text-sm text-[var(--dim)]">{t(lang, "emergencySubText")}</span></span>
         </label>
         {emergency && (
-          <p className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-bold leading-relaxed text-rose-900" role="status">Emergency priority: evidence is preserved first, your case goes to the front of the queue for the HerHonour team, and the drafts are ready to send. The team files it and you also submit via the real link. The app does not file it to the platform by itself.</p>
+          <p className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-bold leading-relaxed text-rose-900" role="status">{t(lang, "emergencyPriorityText")}</p>
         )}
         {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
-        <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={mut.isPending || data.profile.verificationStatus !== "verified"}><Siren size={20} /> {mut.isPending ? "Preserving evidence…" : "Preserve evidence and open case"}</button>
+        <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={mut.isPending || data.profile.verificationStatus !== "verified"}><Siren size={20} /> {mut.isPending ? t(lang, "submitPreserving") : t(lang, "submitOpenCase")}</button>
       </form>
     </div>
   );

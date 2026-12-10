@@ -1,8 +1,8 @@
 // HerHonour UI strings in English, Hindi and Malayalam.
 //
-// Only the hero, how-it-works steps, Report a Leak, Help danger
-// section and the Dashboard emergency section are translated so far.
-// Every other page stays in English for now.
+// The hero, how-it-works steps, Report a Leak, Help danger section,
+// Dashboard greeting and the Dashboard emergency section are
+// translated. Every other page stays in English for now.
 //
 // Hindi and Malayalam strings are written in Devanagari and Malayalam
 // script, not transliteration. English values match the existing
@@ -41,6 +41,28 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     call112: "Call 112: emergency",
     verifyTitle: "Get verified — one face is enough",
     scanTitle: "Monitoring alerts",
+    dashboardGreeting: "Namaste, {name}. You are protected here.",
+    reportVerifiedOnly: "Only Verified women can open a takedown case — get verified first from Your Verified Face, so no one can report in another woman's name.",
+    reportArtistLabel: "For which artist?",
+    reportArtistSelf: "Myself / agency",
+    descLabel: "What happened? (optional)",
+    descPlaceholder: "When you saw it, who sent it to you, anything that helps…",
+    uploaderTitle: "Uploader — public details",
+    uploaderText: "Recorded in your case immediately. Private IP, phone and email come only through a police legal request, which we prepare and track.",
+    uploaderNameLabel: "Uploader username",
+    uploaderLinkLabel: "Uploader profile link",
+    screenshotLabel: "Screenshot evidence (optional, stays on your device)",
+    screenshotFingerprinted: "{name} fingerprinted. Only its hash is stored.",
+    emergencySubText: "Front of the queue, highest priority. Recorded in your billing. There is no online payment yet — the team confirms payment manually and will contact you.",
+    emergencyPriorityText: "Emergency priority: evidence is preserved first, your case goes to the front of the queue for the HerHonour team, and the drafts are ready to send. The team files it and you also submit via the real link. The app does not file it to the platform by itself.",
+    submitPreserving: "Preserving evidence…",
+    submitOpenCase: "Preserve evidence and open case",
+    errorPasteLink: "Please paste the link where the content appears.",
+    ctDeepfake: "Deepfake video / image",
+    ctLeaked: "Real leaked video / image",
+    ctMorphed: "Morphed / edited image",
+    ctImpersonation: "Fake account impersonating me",
+    ctOther: "Other misuse",
   },
   hi: {
     heroTitle: "हर महिला एक माँ है, जीवन देने वाली। हम उसकी गरिमा की रक्षा करते हैं।",
@@ -72,6 +94,28 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     call112: "112 पर कॉल करें: आपातकालीन",
     verifyTitle: "सत्यापित हों: एक चेहरा ही काफी है",
     scanTitle: "निगरानी अलर्ट",
+    dashboardGreeting: "नमस्ते, {name}। आप यहाँ सुरक्षित हैं।",
+    reportVerifiedOnly: "केवल सत्यापित महिलाएँ ही टेकडाउन केस खोल सकती हैं — पहले अपने सत्यापित चेहरे से सत्यापन करवाएँ, ताकि कोई दूसरे के नाम पर रिपोर्ट न कर सके।",
+    reportArtistLabel: "किस कलाकार के लिए?",
+    reportArtistSelf: "खुद के लिए / एजेंसी",
+    descLabel: "क्या हुआ? (वैकल्पिक)",
+    descPlaceholder: "आपने इसे कब देखा, किसने भेजा, जो भी मदद कर सके…",
+    uploaderTitle: "अपलोडर — सार्वजनिक जानकारी",
+    uploaderText: "आपके केस में तुरंत दर्ज किया जाता है। निजी IP, फ़ोन और ईमेल केवल पुलिस के कानूनी अनुरोध से मिलते हैं, जिसे हम तैयार करते और ट्रैक करते हैं।",
+    uploaderNameLabel: "अपलोडर का यूज़रनेम",
+    uploaderLinkLabel: "अपलोडर की प्रोफ़ाइल लिंक",
+    screenshotLabel: "स्क्रीनशॉट सबूत (वैकल्पिक, आपके डिवाइस पर ही रहता है)",
+    screenshotFingerprinted: "{name} का फिंगरप्रिंट लिया गया। केवल उसका हैश सहेजा जाता है।",
+    emergencySubText: "कतार में सबसे पहले, सबसे ज़्यादा प्राथमिकता। आपके बिलिंग में दर्ज किया जाएगा। अभी कोई ऑनलाइन भुगतान नहीं है — टीम मैन्युअल रूप से भुगतान की पुष्टि करेगी और आपसे संपर्क करेगी।",
+    emergencyPriorityText: "आपातकालीन प्राथमिकता: पहले सबूत सुरक्षित किया जाता है, आपका केस HerHonour टीम के लिए कतार में सबसे आगे जाता है, और ड्राफ्ट भेजने के लिए तैयार रहते हैं। टीम इसे दर्ज करती है और आप भी असली लिंक से सबमिट करती हैं। ऐप खुद प्लेटफ़ॉर्म पर इसे दर्ज नहीं करता।",
+    submitPreserving: "सबूत सुरक्षित किया जा रहा है…",
+    submitOpenCase: "सबूत सुरक्षित करें और केस खोलें",
+    errorPasteLink: "कृपया वह लिंक पेस्ट करें जहाँ सामग्री दिख रही है।",
+    ctDeepfake: "डीपफेक वीडियो / छवि",
+    ctLeaked: "असली लीक वीडियो / छवि",
+    ctMorphed: "मॉर्फ्ड / संपादित छवि",
+    ctImpersonation: "मेरा रूप धारण करने वाला फ़र्ज़ी खाता",
+    ctOther: "अन्य दुरुपयोग",
   },
   ml: {
     heroTitle: "ഓരോ സ്ത്രീയും ഒരു അമ്മയാണ്, ജീവൻ നൽകുന്നവൾ. അവരുടെ അന്തസ്സ് ഞങ്ങൾ സംരക്ഷിക്കുന്നു.",
@@ -103,9 +147,38 @@ export const STRINGS: Record<Lang, Record<string, string>> = {
     call112: "112 ൽ വിളിക്കുക: അടിയന്തരം",
     verifyTitle: "പരിശോധന പൂർത്തിയാക്കുക: ഒരു മുഖം മതി",
     scanTitle: "നിരീക്ഷണ അലേർട്ടുകൾ",
+    dashboardGreeting: "നമസ്കാരം, {name}. നിങ്ങൾ ഇവിടെ സുരക്ഷിതയാണ്.",
+    reportVerifiedOnly: "പരിശോധിച്ചുറപ്പിച്ച സ്ത്രീകൾക്ക് മാത്രമേ ടേക്ക്ഡൗൺ കേസ് തുറക്കാൻ കഴിയൂ — ആദ്യം നിങ്ങളുടെ പരിശോധിച്ച മുഖം കൊണ്ട് പരിശോധന പൂർത്തിയാക്കുക, അങ്ങനെ മറ്റൊരാളുടെ പേരിൽ ആർക്കും റിപ്പോർട്ട് ചെയ്യാൻ കഴിയില്ല.",
+    reportArtistLabel: "ഏത് കലാകാരിക്ക് വേണ്ടിയാണ്?",
+    reportArtistSelf: "എനിക്ക് വേണ്ടി / ഏജൻസി",
+    descLabel: "എന്താണ് സംഭവിച്ചത്? (ഓപ്ഷണൽ)",
+    descPlaceholder: "നിങ്ങൾ ഇത് എപ്പോൾ കണ്ടു, ആരാണ് അയച്ചത്, സഹായിക്കുന്ന എന്തും…",
+    uploaderTitle: "അപ്‌ലോഡർ — പൊതുവിവരങ്ങൾ",
+    uploaderText: "നിങ്ങളുടെ കേസിൽ ഉടൻ രേഖപ്പെടുത്തുന്നു. സ്വകാര്യ IP, ഫോൺ, ഇമെയിൽ എന്നിവ പോലീസിന്റെ നിയമപരമായ അഭ്യർത്ഥനയിലൂടെ മാത്രമേ ലഭിക്കൂ, അത് ഞങ്ങൾ തയ്യാറാക്കുകയും നിരീക്ഷിക്കുകയും ചെയ്യുന്നു.",
+    uploaderNameLabel: "അപ്‌ലോഡറുടെ യൂസർനെയിം",
+    uploaderLinkLabel: "അപ്‌ലോഡറുടെ പ്രൊഫൈൽ ലിങ്ക്",
+    screenshotLabel: "സ്ക്രീൻഷോട്ട് തെളിവ് (ഓപ്ഷണൽ, നിങ്ങളുടെ ഉപകരണത്തിൽ തന്നെ തുടരും)",
+    screenshotFingerprinted: "{name} ഫിംഗർപ്രിന്റ് ചെയ്തു. അതിന്റെ ഹാഷ് മാത്രമാണ് സൂക്ഷിക്കുന്നത്.",
+    emergencySubText: "ക്യൂവിന്റെ മുൻനിരയിൽ, ഏറ്റവും ഉയർന്ന മുൻഗണന. നിങ്ങളുടെ ബില്ലിങ്ങിൽ രേഖപ്പെടുത്തും. ഇതുവരെ ഓൺലൈൻ പേയ്മെന്റ് ഇല്ല — ടീം സ്വമേധയാ പേയ്മെന്റ് സ്ഥിരീകരിച്ച് നിങ്ങളെ ബന്ധപ്പെടും.",
+    emergencyPriorityText: "അടിയന്തര മുൻഗണന: ആദ്യം തെളിവ് സൂക്ഷിക്കുന്നു, നിങ്ങളുടെ കേസ് HerHonour ടീമിനായി ക്യൂവിന്റെ മുൻനിരയിലേക്ക് പോകുന്നു, ഡ്രാഫ്റ്റുകൾ അയയ്ക്കാൻ തയ്യാറാകുന്നു. ടീം അത് ഫയൽ ചെയ്യുകയും നിങ്ങളും യഥാർത്ഥ ലിങ്ക് വഴി സമർപ്പിക്കുകയും ചെയ്യുന്നു. ആപ്പ് സ്വന്തമായി പ്ലാറ്റ്‌ഫോമിൽ ഇത് ഫയൽ ചെയ്യുന്നില്ല.",
+    submitPreserving: "തെളിവ് സൂക്ഷിക്കുന്നു…",
+    submitOpenCase: "തെളിവ് സൂക്ഷിച്ച് കേസ് തുറക്കുക",
+    errorPasteLink: "ഉള്ളടക്കം കാണുന്ന ലിങ്ക് പേസ്റ്റ് ചെയ്യുക.",
+    ctDeepfake: "ഡീപ്ഫേക്ക് വീഡിയോ / ചിത്രം",
+    ctLeaked: "യഥാർത്ഥ ചോർന്ന വീഡിയോ / ചിത്രം",
+    ctMorphed: "മോർഫ് ചെയ്ത / എഡിറ്റ് ചെയ്ത ചിത്രം",
+    ctImpersonation: "എന്നായി നടിക്കുന്ന വ്യാജ അക്കൗണ്ട്",
+    ctOther: "മറ്റ് ദുരുപയോഗം",
   },
 };
 
 export function t(lang: Lang, key: string): string {
   return STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key;
+}
+
+// t() with {name} style placeholders, e.g. dashboardGreeting.
+export function tf(lang: Lang, key: string, vars: Record<string, string>): string {
+  let out = t(lang, key);
+  for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(v);
+  return out;
 }
