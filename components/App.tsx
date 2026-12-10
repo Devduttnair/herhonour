@@ -42,12 +42,12 @@ const PLATFORMS = ["Google", "Instagram", "X", "Telegram", "Reddit", "YouTube", 
 // search indexes, not through this list.
 const MONITOR_PLATFORMS = PLATFORMS.filter((p) => p !== "Adult site");
 export const FREE_SCAN_RULE = "First scan is FREE for every woman — one full scan, one time. After that, Suraksha Basic gives 1 scan per month, with manual help. Daily scan, instant alerts and auto takedown need Shield or Armour.";
-export const VERIFIED_FACE_LINE = "1 verified face photo + 1 video — to prove you are really you";
+export const VERIFIED_FACE_LINE = "1 verified face photo + 1 video — your verified face on this account";
 const PLANS = [
-  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 verified face photo + 1 video — to prove you are really you", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
-  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "1 verified face photo + 1 video — to prove you are really you", "Weekly scan of your name and handle", "Instant alert", "5 takedowns per month"] },
-  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["Everything in Shield", "1 verified face photo + 1 video — to prove you are really you", "Daily 24x7 scan of your name and handle", "Unlimited takedown", "Priority support", "Legal help"] },
-  { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["Everything in Armour", "Each artist: 1 verified face photo + 1 video", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
+  { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 verified face photo + 1 video — your verified face on this account", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
+  { id: "shield", name: "Shield", price: 599, tag: "Good protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "1 verified face photo + 1 video — your verified face on this account", "Weekly scan of your name and handle", "Instant alert", "5 takedowns per month"] },
+  { id: "armour", name: "Armour", price: 1999, tag: "Most protected — best protection", badge: "Most Popular", features: ["All Shield protection", "1 verified face photo + 1 video — your verified face on this account", "Daily 24x7 scan of your name and handle", "Unlimited takedown", "Priority support", "Legal help"] },
+  { id: "agency", name: "Agency Armour", price: 9999, tag: "Armour protection for 10 artists", badge: "", features: ["All Armour protection", "Each artist: 1 verified face photo + 1 video", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
 ] as const;
 
 // Optional plan helper — only shown when the user taps "Help me choose a plan".
@@ -168,11 +168,127 @@ async function fileHash(file: File): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-function downloadText(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
+
+// Real media checks, client-side, no paid key. A SHA-256 hash alone
+// proves nothing about what a file shows: a drawing labelled
+// "TEST FACE" hashes just like a real face photo, so hashing alone
+// let a synthetic placeholder pass verification. Before a file counts
+// for verification we check it actually decodes as a photo or a video
+// of a sensible size. This still does NOT prove the face is live or
+// that it matches the proof profile — see the note in
+// VerificationForm. Face detection is attempted only when the browser
+// ships it (Chrome's FaceDetector); it is absent in this Chromium,
+// in Safari and in Firefox, so it is a bonus, never a requirement,
+// and a missing API never blocks verification.
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([p, new Promise<null>((r) => window.setTimeout(() => r(null), ms))]);
+}
+async function detectFace(source: HTMLImageElement | HTMLCanvasElement): Promise<boolean | null> {
+  try {
+    const FD = (window as unknown as { FaceDetector?: new (o?: object) => { detect: (s: unknown) => Promise<unknown[]> } }).FaceDetector;
+    if (!FD) return null;
+    const faces = await withTimeout(new FD({ maxDetectedFaces: 1 }).detect(source), 5000);
+    if (faces == null) return null;
+    return faces.length > 0;
+  } catch { return null; }
+}
+// Returns an error message, or null when the photo is usable.
+async function checkPhotoFile(file: File): Promise<string | null> {
+  if (!file.type.startsWith("image/")) return "That file is not a photo — upload a clear face photo (JPG or PNG).";
+  if (file.size < 1024) return "That photo file is too small to check — upload a clear face photo.";
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await withTimeout(new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("not an image"));
+      el.src = url;
+    }), 8000);
+    if (!img) return "That photo could not be opened — upload a clear face photo.";
+    if (img.naturalWidth < 240 || img.naturalHeight < 240) return "That photo is too small — upload a clear face photo at least 240×240.";
+    const hasFace = await detectFace(img);
+    if (hasFace === false) return "No face was found in this photo — upload a clear photo showing your face, front-on, in good light.";
+    return null;
+  } catch {
+    return "That photo could not be opened — upload a clear face photo.";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+// Returns an error message, or null when the video is usable.
+async function checkVideoFile(file: File): Promise<string | null> {
+  if (!file.type.startsWith("video/")) return "That file is not a video — upload a short face video (MP4 or MOV).";
+  if (file.size < 1024) return "That video file is too small to check — upload a short face video.";
+  const url = URL.createObjectURL(file);
+  try {
+    const video = await withTimeout(new Promise<HTMLVideoElement>((resolve, reject) => {
+      const el = document.createElement("video");
+      el.preload = "metadata"; el.muted = true; el.playsInline = true;
+      el.onloadedmetadata = () => resolve(el);
+      el.onerror = () => reject(new Error("not a video"));
+      el.src = url;
+    }), 8000);
+    if (!video) return "That video could not be opened — upload a short face video.";
+    if (video.videoWidth < 240 || video.videoHeight < 240) return "That video is too small — upload a face video at least 240×240.";
+    if (!(video.duration >= 1)) return "That video is too short — upload a face video of at least 1 second.";
+    // If the browser can detect faces, check one frame of the video.
+    // A missing API simply skips this step, it never blocks verification.
+    const FD = (window as unknown as { FaceDetector?: unknown }).FaceDetector;
+    if (FD) {
+      try {
+        await withTimeout(new Promise<void>((resolve) => {
+          video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
+          video.onseeked = () => resolve();
+          window.setTimeout(() => resolve(), 4000);
+        }), 5000);
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        canvas.getContext("2d")?.drawImage(video, 0, 0);
+        const hasFace = await detectFace(canvas);
+        if (hasFace === false) return "No face was found in this video — upload a short video showing your face clearly, in good light.";
+      } catch { /* frame check failed — the metadata checks above still stand */ }
+    }
+    return null;
+  } catch {
+    return "That video could not be opened — upload a short face video.";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+// Download a text file. The old version revoked the blob URL in the
+// same tick as the click, so on mobile browsers the download often
+// never started and the tap did nothing, with no feedback. This
+// version appends the link to the document (some mobile browsers
+// ignore clicks on detached links), only revokes the blob URL after
+// 5 seconds, and returns false when the browser cannot download at
+// all, so the caller can show real feedback instead of claiming
+// success. On browsers that ignore the download attribute (old iOS
+// Safari) it opens the file in a new tab so the user can save it.
+async function downloadText(name: string, text: string): Promise<boolean> {
+  try {
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.rel = "noopener";
+      if (!("download" in a)) {
+        window.open(url, "_blank");
+      } else {
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    } finally {
+      // Do NOT revoke in the same tick: mobile Chrome needs the blob
+      // URL to stay alive while the download starts.
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function verificationLabel(s: string) {
@@ -180,12 +296,19 @@ function verificationLabel(s: string) {
 }
 
 // Identity verification: one verified face — 1 clear face photo + 1 short
-// face video in good light — is enough to prove you are really you.
-// We verify you are really you, so no one can create a fake account in
-// another woman's name. Only a Verified user can run a monitoring scan
-// or open a takedown case. Verification is AUTOMATIC — if your live
-// photo, live video and proof are all correct, you are Verified at
-// once. No admin approval, no waiting.
+// face video in good light — is enough to register a verified face.
+// We check that the photo and video are real files that decode, and
+// that the profile or ID proof matches the name on the account.
+// HONEST LIMIT: this does NOT check liveness and it does NOT match
+// the face in the photo to the face on the proof profile. A drawing,
+// a photo of a photo, or someone else's photo can still pass, because
+// a SHA-256 hash only proves the file, not the face in it. A real
+// liveness / face-match check needs a face-match service, which is
+// not connected yet — the app says so on this page and in the FAQ.
+// Only a Verified user can run a monitoring scan or open a takedown
+// case. Verification is AUTOMATIC — if the photo, video and proof
+// are all present and valid, you are Verified at once. No admin
+// approval, no waiting.
 function VerificationForm({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
   const [photo, setPhoto] = useState<File | null>(null);
   const [video, setVideo] = useState<File | null>(null);
@@ -194,6 +317,7 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
   const [proofType, setProofType] = useState("profile");
   const [proofLink, setProofLink] = useState("");
   const [error, setError] = useState("");
+  const [mediaError, setMediaError] = useState("");
   const [busy, setBusy] = useState(false);
   const status = data.profile.verificationStatus ?? "not_verified";
   const lastVer = (data.verifications ?? [])[0];
@@ -204,20 +328,35 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
       if (video) await api.registerHash({ sessionToken: sessionToken(), label: "Verified face video", fileName: video.name, fileType: video.type, fileSize: video.size, sha256: videoHash });
       return api.submitVerification({ sessionToken: sessionToken(), proofType, proofLink, photoHash, videoHash });
     },
-    onSuccess: () => { refresh(); say("Verified — your live photo, video and proof matched, you can now scan."); },
+    onSuccess: () => { refresh(); say("Verified — your photo, video and proof were checked and match. This check does not include liveness or face matching yet."); },
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
-  const pickPhoto = async (f: File | null) => { setPhoto(f); setPhotoHash(""); if (f) { setBusy(true); setPhotoHash(await fileHash(f)); setBusy(false); } };
-  const pickVideo = async (f: File | null) => { setVideo(f); setVideoHash(""); if (f) { setBusy(true); setVideoHash(await fileHash(f)); setBusy(false); } };
+  const pickPhoto = async (f: File | null) => {
+    setPhoto(f); setPhotoHash(""); setMediaError("");
+    if (!f) return;
+    setBusy(true);
+    const problem = await checkPhotoFile(f);
+    if (problem) { setMediaError(problem); setBusy(false); return; }
+    setPhotoHash(await fileHash(f)); setBusy(false);
+  };
+  const pickVideo = async (f: File | null) => {
+    setVideo(f); setVideoHash(""); setMediaError("");
+    if (!f) return;
+    setBusy(true);
+    const problem = await checkVideoFile(f);
+    if (problem) { setMediaError(problem); setBusy(false); return; }
+    setVideoHash(await fileHash(f)); setBusy(false);
+  };
   return (
     <section className={cardCls}>
       <h2 className="flex items-center gap-2 text-xl font-bold"><BadgeCheck /> Get verified — one face is enough</h2>
-      <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — your verified face proves you are really you, so only you can scan and report in your name. The scan itself searches the public web for your name, handle and keywords, never by your face fingerprint.</p>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">We protect your dignity, not a pile of photos. One clear face photo and one short video of your face in sunlight or good light is enough — your verified face is registered to this account, so only you can scan and report in your name. The scan itself searches the public web for your name, handle and keywords, never by your face fingerprint.</p>
+      <p className="mt-2 leading-relaxed text-[var(--dim)]">What verification checks: that your photo and video are real files that open as a photo and a video, and that your profile or ID proof matches the name on this account. It does <strong>not</strong> check liveness, and it does <strong>not</strong> match the face in the photo to the face on your profile — that needs a face-match service, which is not connected yet. Until then, Verified means your proof was submitted and matched, not a guarantee the face is live.</p>
       <p className="mt-2 font-semibold">Status: <Chip>{verificationLabel(status)}</Chip></p>
       {status === "verified" && <p className="mt-2 font-semibold text-emerald-700">You are Verified. You can run monitoring scans and open takedown cases.</p>}
       {status !== "verified" && (
         <div className="mt-4 space-y-4">
-          <p className="rounded-2xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">We verify you are really you, so no one can create a fake account in another woman's name. Your photo and video are fingerprinted on your device — the originals are never uploaded.</p>
+          <p className="rounded-2xl bg-[var(--surface2)] px-4 py-3 text-sm font-semibold leading-relaxed">We check your photo, video and proof so no one can open a fake account in another woman's name with only a name and a phone number. Your photo and video are fingerprinted on your device — the originals are never uploaded.</p>
           <div className="grid gap-4 md:grid-cols-2">
             <div><label className={labelCls} htmlFor="ver-photo">1. Your clear face photo (sunlight / good light)</label>
               <input id="ver-photo" type="file" accept="image/*" className={inputCls} onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)} />
@@ -233,13 +372,14 @@ function VerificationForm({ data, refresh, say }: { data: State; refresh: () => 
             </select></div>
           <div><label className={labelCls} htmlFor="ver-proof">{proofType === "profile" ? "Your Instagram / YouTube profile link" : "ID proof details (type and name on the ID — never share the full ID number here)"}</label>
             <input id="ver-proof" className={inputCls} value={proofLink} onChange={(e) => setProofLink(e.target.value)} placeholder={proofType === "profile" ? "https://instagram.com/yourhandle" : "e.g. Aadhaar — name as on ID"} /></div>
-          {busy && <p className="font-semibold">Creating fingerprints on your device…</p>}
+          {busy && <p className="font-semibold">Checking your photo and video on your device…</p>}
+          {mediaError && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{mediaError}</p>}
           {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
-          {differentFace && <p className="rounded-xl bg-amber-100 px-3 py-2 font-semibold text-amber-900" role="alert">This looks like a different face from the one you already verified. One verified face is enough — please submit the same face again.</p>}
-          <button type="button" className={btnPrimary} disabled={!photoHash || !videoHash || differentFace || submit.isPending} onClick={() => { setError(""); submit.mutate(); }}>
+          {differentFace && <p className="rounded-xl bg-amber-100 px-3 py-2 font-semibold text-amber-900" role="alert">This file is different from the one you already verified. One verified face is enough — please submit the same photo and video again.</p>}
+          <button type="button" className={btnPrimary} disabled={!photoHash || !videoHash || Boolean(mediaError) || differentFace || submit.isPending} onClick={() => { setError(""); submit.mutate(); }}>
             <BadgeCheck size={18} /> {submit.isPending ? "Verifying…" : "Verify me now — automatic"}
           </button>
-          <p className="text-sm text-[var(--dim)]">Verification is automatic — no admin approval, no waiting. If your live photo, live video and proof are correct, you are Verified at once and can scan right away.</p>
+          <p className="text-sm text-[var(--dim)]">Verification is automatic — no admin approval, no waiting. If your photo, video and proof are correct, you are Verified at once and can scan right away. It checks your files and proof — it does not check liveness or match your face to your profile yet.</p>
           {(!photoHash || !videoHash) && <p className="text-sm text-[var(--dim)]">Add both your face photo and your face video to verify.</p>}
         </div>
       )}
@@ -335,6 +475,10 @@ function AppInner({ initialView }: { initialView?: View }) {
   const qc = useQueryClient();
   const [token, setToken] = useState<string | null>(() => (typeof window === "undefined" ? null : localStorage.getItem("herhonour-token")));
   const [view, setView] = useState<View>(initialView ?? "home");
+  // Plan chosen from a "Choose Shield / Armour / Agency" button on the
+  // home page. It must pre-select that plan at signup — previously the
+  // choice was dropped and signup always opened on Suraksha Basic.
+  const [signupPlan, setSignupPlan] = useState<"free" | "shield" | "armour" | "agency">("free");
   const [notice, setNotice] = useState("");
   const state = useQuery({
     queryKey: ["state", token],
@@ -353,8 +497,8 @@ function AppInner({ initialView }: { initialView?: View }) {
       <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
         
         {(view === "auth" || (initialView !== undefined && initialView !== "home"))
-          ? <AuthScreen onAuth={onAuth} onBack={() => setView("home")} />
-          : <Landing onStart={() => setView("auth")} onPricing={() => { setView("auth"); }} />}
+          ? <AuthScreen initialPlan={signupPlan} onAuth={onAuth} onBack={() => setView("home")} />
+          : <Landing onStart={() => setView("auth")} onPricing={(plan) => { setSignupPlan(plan); setView("auth"); }} />}
       </div>
     );
   }
@@ -424,9 +568,9 @@ function AppInner({ initialView }: { initialView?: View }) {
   );
 }
 
-function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () => void }) {
+function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan: "free" | "shield" | "armour" | "agency") => void }) {
   const steps = [
-    { icon: <Fingerprint />, title: "Verify your face — one photo, one video", text: "One clear face photo and one short face video in good light is enough. They are fingerprinted on your own phone, and we verify you are really you — so no one can open a fake account in another woman's name. The originals are never uploaded and never shown." },
+    { icon: <Fingerprint />, title: "Verify your face — one photo, one video", text: "One clear face photo and one short face video in good light is enough. They are fingerprinted on your own phone, and we check your photo, video and proof — so no one can open a fake account in another woman's name with only a name and a phone number. The originals are never uploaded and never shown." },
     { icon: <Eye />, title: "We watch for misuse", text: "Monitoring the public web for your name, handle and keywords: Bing and Google News, Reddit public search, public pages on Instagram, X, YouTube, Facebook and Telegram public channels, and the public search indexes of adult sites." },
     { icon: <BellRing />, title: "You confirm: Yes or No", text: "When something is found, you get an alert. Tap \"Yes, this is me\" and the takedown case opens at once. Tap \"No\" and it is dismissed." },
     { icon: <Scale />, title: "Removal and legal action", text: "Takedown under the IT Act and DMCA, Google de-indexing, evidence preservation, and a cybercrime complaint draft for cybercrime.gov.in." },
@@ -476,7 +620,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
         </div>
         <div className="mt-10 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
           <h3 className="text-xl font-bold">Verified, so no one can pretend to be you</h3>
-          <p className="mt-2 leading-relaxed text-[var(--dim)]">Before anyone can scan or open a case, we verify her identity — phone, name, one clear face photo, one short face video, and a profile or ID proof. Only a Verified woman can scan and report. We protect her dignity, not just her photos.</p>
+          <p className="mt-2 leading-relaxed text-[var(--dim)]">Before anyone can scan or open a case, we verify her identity — phone, name, one clear face photo, one short face video, and a profile or ID proof. Only a Verified woman can scan and report. Verification checks that the photo, video and proof match the account; it does not check liveness or match the face to the profile yet — that needs a face-match service. We protect her dignity, not just her photos.</p>
         </div>
         <div className="mt-5 rounded-3xl border border-[var(--gold)] bg-[var(--surface2)] p-6">
           <h3 className="text-xl font-bold">Free scan — how it works</h3>
@@ -490,7 +634,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
               <h3 className="text-lg font-bold">{p.name}</h3><p className="text-sm text-[var(--dim)]">{p.tag}</p>
               <p className="mt-3 text-3xl font-extrabold">₹{p.price.toLocaleString("en-IN")}<span className="text-base font-semibold text-[var(--dim)]">{p.price ? " /month" : " forever"}</span></p>
               <ul className="mt-4 space-y-2 text-sm">{p.features.map((f) => <li key={f} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-[var(--accent2)]" />{f}</li>)}</ul>
-              <button type="button" className={`${btnPrimary} mt-5 w-full`} onClick={onPricing}>Choose {p.name}</button>
+              <button type="button" className={`${btnPrimary} mt-5 w-full`} onClick={() => onPricing(p.id)}>Choose {p.name}</button>
             </div>
           ))}
         </div>
@@ -501,8 +645,8 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
         <h2 className="font-display mt-12 text-4xl font-bold">Questions, answered plainly</h2>
         <div className="mt-5 space-y-3">
           {[
-            ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored, so re-uploads can be recognised. Your original never leaves your phone and is never shown to anyone. One clear face photo and one short face video is enough to prove you are really you. The scan searches the public web for your name, handle and keywords, never by your face fingerprint."],
-            ["Does the scan search by my face or my face fingerprint?", "No. Your face fingerprint (SHA-256 hash) is a fingerprint of your own file, and no search engine indexes by that hash, so it cannot be searched on the public web. The scan searches by your verified name, handle and keywords. Face matching against the public web needs a real image-search API key, which is not connected yet."],
+            ["Is my original photo or video uploaded?", "No. The fingerprint (SHA-256 hash) is created on your device. Only the hash is stored, so re-uploads can be recognised. Your original never leaves your phone and is never shown to anyone. One clear face photo and one short face video is enough to register your verified face. The scan searches the public web for your name, handle and keywords, never by your face fingerprint."],
+            ["Does verification prove the face is live and really mine?", "No — not yet, and we will not pretend it does. Verification checks that your photo and video are real files that open as a photo and a video, and that your profile or ID proof matches the name on the account. It does not do a liveness check and it does not match the face in the photo to the face on your profile. A drawing or a photo of a photo can still pass. A real liveness and face-match check needs a face-match service, which is not connected yet. Until then, Verified means your proof was submitted and matched."],            ["Does the scan search by my face or my face fingerprint?", "No. Your face fingerprint (SHA-256 hash) is a fingerprint of your own file, and no search engine indexes by that hash, so it cannot be searched on the public web. The scan searches by your verified name, handle and keywords. Face matching against the public web needs a real image-search API key, which is not connected yet."],
             ["How fast must platforms remove morphed or intimate content in India?", "Under Rule 3(2)(b) of the IT Rules, 2021, when the woman depicted complains, the platform must remove or disable access within 24 hours. HerHonour's takedown draft cites this rule for you."],
             ["Can you give me the uploader's phone number or IP address?", "No one can legally hand that over directly. Police can obtain IP, phone and email from the platform through a legal request. We record the public details immediately, prepare the legal request, and track it with your cybercrime complaint."],
             ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield, Armour and Agency Armour members get monitoring and priority on paid plans."],
@@ -520,7 +664,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: () =>
   );
 }
 
-function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBack: () => void }) {
+function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) => void; onBack: () => void; initialPlan?: "free" | "shield" | "armour" | "agency" }) {
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [pin, setPin] = useState("");
   // Plan chosen at signup. All four plans are shown: Suraksha Basic
@@ -529,8 +673,11 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
   // accounts. The chosen plan travels through the OTP flow and the
   // account is created on it directly, no approval, exactly like
   // choosing it from Pricing. Paid plans are recorded as payment
-  // pending until Razorpay is connected.
-  const [plan, setPlan] = useState<"free" | "shield" | "armour" | "agency">("free");
+  // pending until Razorpay is connected. When the user tapped
+  // "Choose Shield / Armour / Agency" on the home page, that plan
+  // arrives here as initialPlan and is pre-selected.
+  const [plan, setPlan] = useState<"free" | "shield" | "armour" | "agency">(initialPlan ?? "free");
+  useEffect(() => { if (initialPlan) setPlan(initialPlan); }, [initialPlan]);
   const accountType = plan === "agency" ? "agency" as const : "member" as const;
   const [code, setCode] = useState(""); const [sentCode, setSentCode] = useState(""); const [smsSent, setSmsSent] = useState(false); const [error, setError] = useState("");
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
@@ -561,6 +708,7 @@ function AuthScreen({ onAuth, onBack }: { onAuth: (token: string) => void; onBac
           <div><label className={labelCls} htmlFor="auth-name">Your name</label><input id="auth-name" {...FIELDS.requestOtp.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
           <fieldset>
             <legend className={labelCls}>Choose your plan</legend>
+            {initialPlan && initialPlan !== "free" && <p className="mb-2 rounded-xl bg-[var(--surface2)] px-3 py-2 text-sm font-semibold">{`${planLabel(initialPlan)} selected from the home page — you can change it here before you sign up.`}</p>}
             <div className="space-y-2" role="radiogroup" aria-label="Choose your plan">
               {([
                 ["free", "Suraksha Basic", "Free forever", "Free protection for every woman."],
@@ -753,7 +901,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
   const pick = async (f: File | null) => { setFile(f); setHash(""); if (f) { setBusy(true); setHash(await fileHash(f)); setBusy(false); if (!label) setLabel(f.name.replace(/\.[^.]+$/, "")); } };
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Your verified face</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">One verified face is enough. Register 1 clear face photo and 1 short face video — the fingerprint is created on your device, the originals are never uploaded and never shown. That one face proves you are really you, so only you can scan and report in your name. The scan searches the public web for your name, handle and keywords, never by your face fingerprint. We protect your dignity, not a pile of photos.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Your verified face</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">One verified face is enough. Register 1 clear face photo and 1 short face video — the fingerprint is created on your device, the originals are never uploaded and never shown. That one face is your verified face on this account, so only you can scan and report in your name. The scan searches the public web for your name, handle and keywords, never by your face fingerprint. We protect your dignity, not a pile of photos.</p></div>
       <VerificationForm data={data} refresh={refresh} say={say} />
       <section className={cardCls}>
         <h2 className="flex items-center gap-2 text-xl font-bold"><Fingerprint /> Register a fingerprint — 1 photo + 1 video</h2>
@@ -988,7 +1136,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
             <textarea id={`draft-${c.id}`} className={`${inputCls} mt-3 font-mono text-sm`} rows={12} readOnly value={draft} />
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className={btnPrimary} onClick={async () => { await navigator.clipboard.writeText(draft); setCopiedKind(draftKind); say("Draft copied. Paste it into the platform grievance form or email."); window.setTimeout(() => setCopiedKind((k) => (k === draftKind ? null : k)), 3000); }}>{copiedKind === draftKind ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy draft</>}</button>
-              <button type="button" className={btnGhost} onClick={() => downloadText(`herhonour-case-${c.id}-${draftKind}.txt`, draft)}><Download size={16} /> Download</button>
+              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-case-${c.id}-${draftKind}.txt`, draft); say(ok ? "Draft downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy draft instead, then paste it into a note or email."); }}><Download size={16} /> Download</button>
               {mailto && <a className={btnGhost} href={mailto}>Email this draft</a>}
               {draftKind === "cyber" && <span className="self-center text-sm font-semibold text-[var(--dim)]">File it at cybercrime.gov.in → Report Women/Child Related Crime</span>}
             </div>
@@ -1002,7 +1150,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
           <section>
             <h3 className="font-display text-2xl font-bold">Preserved evidence ({ev.length})</h3>
             <div className="mt-3">
-              <button type="button" className={btnGhost} onClick={() => { downloadText(`herhonour-evidence-case-${c.id}.txt`, evidenceText(c, data)); say("Evidence file downloaded."); }}><Download size={16} /> Download evidence file</button>
+              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-evidence-case-${c.id}.txt`, evidenceText(c, data)); say(ok ? "Evidence file downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy on the draft above, or take a screenshot of this case, and try again."); }}><Download size={16} /> Download evidence file</button>
               <p className="mt-2 text-sm text-[var(--dim)]">A timestamped record for this case: URL, platform, uploader public details, date and time reported, screenshot name and hash, all case events and verification status.</p>
             </div>
             <div className="mt-3 space-y-2">

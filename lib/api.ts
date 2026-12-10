@@ -35,9 +35,11 @@ type Profile = {
   plan: PlanId;
   // Identity verification: one verified face (1 clear photo + 1 short
   // video) is what protects a woman's dignity — not a count of photos.
-  // "not_verified" | "verified". Verification is AUTOMATIC: if the live
-  // photo, live video and proof are all correct, the woman is Verified
-  // at once. No admin approval, no waiting.
+  // "not_verified" | "verified". Verification is AUTOMATIC: if the
+  // photo, video and proof are all present and valid, the woman is
+  // Verified at once. No admin approval, no waiting. HONEST LIMIT:
+  // this checks files and proof, not liveness and not face matching
+  // (see submitVerification below).
   verificationStatus: string; verificationNote: string;
   publicName: string; handle: string; country: string; keywords: string; platforms: string;
   createdAt: string;
@@ -306,11 +308,16 @@ export const api = {
   },
 
   // Identity verification — AUTOMATIC, no admin approval: one verified
-  // face (1 clear photo + 1 short live video) proves the woman is
-  // really her. If the live photo, live video and proof are all
-  // present and the proof link looks valid, the woman is Verified
+  // face (1 clear photo + 1 short video) registers the woman's
+  // verified face on this account. If the photo, video and proof are
+  // all present and the proof link looks valid, the woman is Verified
   // instantly. Only a Verified user can run a monitoring scan or open
-  // a takedown case. The scan itself searches by name, handle and
+  // a takedown case. HONEST LIMIT: this does NOT check liveness and
+  // does NOT match the face in the photo to the face on the proof
+  // profile — a drawing or a photo of a photo can still pass, because
+  // a SHA-256 hash only proves the file, not the face in it. A real
+  // liveness / face-match check needs a face-match service, which is
+  // not connected yet. The scan itself searches by name, handle and
   // keywords, never by face fingerprint: no search engine indexes by
   // a SHA-256 hash.
   async submitVerification(args: { sessionToken: string; proofType: string; proofLink: string; photoHash: string; videoHash: string }) {
@@ -319,10 +326,10 @@ export const api = {
     const photoHash = (args.photoHash ?? "").trim();
     const videoHash = (args.videoHash ?? "").trim();
     if (photoHash.length < 32) throw new Error("Add a clear face photo — we need one clear photo of your face in sunlight or good light.");
-    if (videoHash.length < 32) throw new Error("Add a short live video — we need one short video showing your face clearly.");
+    if (videoHash.length < 32) throw new Error("Add a short face video — we need one short video showing your face clearly.");
     const proofType = (args.proofType ?? "").trim().slice(0, 40) || "profile";
     const proofLink = (args.proofLink ?? "").trim().slice(0, 2000);
-    if (!proofLink) throw new Error("Add your Instagram / YouTube profile link, or your ID proof details, so we can check you are really you.");
+    if (!proofLink) throw new Error("Add your Instagram / YouTube profile link, or your ID proof details, so we can check the proof matches this account.");
     if (proofType === "profile") {
       const lower = proofLink.toLowerCase();
       const okLink = /^https?:\/\//.test(lower) && (lower.includes("instagram.com") || lower.includes("youtube.com") || lower.includes("youtu.be"));
