@@ -7,6 +7,11 @@ LayoutDashboard, Eye, Scale, Trash2, Copy, Download, Check, X, Search,
 Lock, Globe2, BadgeCheck, Clock3, ChevronRight, LogOut,
 } from "lucide-react";
 import { api, type ApiResponse } from "../lib/api";
+import { t, type Lang } from "../lib/i18n";
+import {
+  deadlineForCase, isOverdue, hoursLeft, escalationDraft, legalRequestDraft,
+  protectionScore, evidencePackText, scanIntervalDays, nextScanISO,
+} from "../lib/future";
 // ADAPTATION: the canonical app imports its hero from its own assets folder.
 // The same hero.webp file is copied verbatim to /public/hero.webp in this repo.
 const heroImg = "/hero.webp";
@@ -167,6 +172,91 @@ function statusColor(s: string) {
 function Chip({ children, tone }: { children: ReactNode; tone?: string }) {
   return <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ${tone ?? statusColor(String(children))}`}>{children}</span>;
 }
+// Language toggle: EN / Hindi / Malayalam. Only the hero,
+// how-it-works steps, Report a Leak, Help danger section and the
+// Dashboard emergency section are translated so far.
+function LanguageToggle({ lang, onChange }: { lang: Lang; onChange: (l: Lang) => void }) {
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      <span className="flex gap-1" role="group" aria-label="Language">
+        {(["en", "hi", "ml"] as const).map((l) => (
+          <button key={l} type="button" aria-pressed={lang === l} onClick={() => onChange(l)} className={`rounded-full px-2 py-1 text-xs font-bold ${lang === l ? "bg-[var(--accent)] text-[var(--on-accent)]" : "border border-[var(--border)] bg-[var(--surface)]"}`}>
+            {l === "en" ? "EN" : l === "hi" ? "हिन्दी" : "മലയാളം"}
+          </button>
+        ))}
+      </span>
+      <span className="max-w-[220px] text-[11px] leading-tight text-[var(--dim)]">More pages in Hindi and Malayalam are coming. Report, help and emergency are translated now.</span>
+    </span>
+  );
+}
+
+// Deepfake face-match is NOT connected yet. The scan searches by
+// name, handle and keywords, never by face.
+function FaceMatchNote() {
+  return (
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed">
+      <p className="font-bold">Deepfake face-match: not connected yet.</p>
+      <p className="mt-1 text-[var(--dim)]">This needs a real image-search / face-match API key. The scan today searches by your name, handle and keywords, never by your face.</p>
+    </div>
+  );
+}
+
+// Auto scan schedule. lastScanAt is not stored yet, so the next scan
+// is computed from account creation until scan history is stored.
+function ScanSchedule({ plan, profile }: { plan: string; profile: { plan: string; createdAt: string } }) {
+  const days = scanIntervalDays(plan);
+  const next = nextScanISO(profile, undefined);
+  return (
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed">
+      <p className="font-bold">Your plan scans {days === 1 ? "every day" : `every ${days} days`} (Free 30, Shield 7, Armour daily).</p>
+      <p className="mt-1 text-[var(--dim)]">Next scan: {fmtDate(next)}. Scans run on demand now. Scheduled scans start once the shared backend is live.</p>
+    </div>
+  );
+}
+
+// What to do to earn each protection-score item.
+function scoreAction(label: string, done: boolean): string {
+  if (label.includes("Verified face")) return done ? "Done. Your face is verified on this account." : "Not done. Verify from Your Verified Face: 1 clear face photo + 1 short face video.";
+  if (label.includes("Email verified")) return done ? "Done. Your email is verified." : "Not done. Add and verify your email from the Dashboard.";
+  if (label.includes("Monitoring scan")) return done ? "Done. A scan ran in the last 7 days." : "Not done. Run a scan to earn this.";
+  if (label.includes("No open cases")) return "Done. Nothing to do. Report any new link fast if one appears.";
+  if (label.includes("Open cases being tracked")) return "Done. Keep tracking them until each one is Removed with proof.";
+  if (label.includes("removal with proof")) return done ? "Done. At least one link was removed with proof." : "Not done. Mark a case Removed with proof once a platform confirms removal.";
+  if (label.includes("Paid plan")) return done ? "Done. Your plan includes monitoring." : "Not done. Choose Shield or Armour from Pricing to turn on monitoring.";
+  return done ? "Done." : "Not done. Complete this step to earn points.";
+}
+
+function ProtectionScoreCard({ data }: { data: State }) {
+  const result = protectionScore({
+    verified: (data.profile.verificationStatus ?? "not_verified") === "verified",
+    emailVerified: data.profile.emailVerified,
+    // No scan history is stored yet, so lastScanAt stays undefined
+    // and the scan item shows as not done until a scan runs.
+    lastScanAt: undefined,
+    openCases: data.stats.openCases,
+    removedCases: data.stats.removed,
+    plan: data.profile.plan,
+  });
+  return (
+    <section className={cardCls}>
+      <h2 className="font-display text-3xl font-bold">Your protection score</h2>
+      <p className="mt-1 text-4xl font-extrabold">{result.score}<span className="text-lg font-semibold text-[var(--dim)]"> / {result.max}</span></p>
+      <div className="mt-3 h-3 overflow-hidden rounded-full bg-[var(--surface2)]" role="progressbar" aria-valuenow={result.score} aria-valuemin={0} aria-valuemax={result.max} aria-label="Protection score">
+        <div className="h-full rounded-full bg-[var(--accent2)]" style={{ width: `${result.score}%` }} />
+      </div>
+      <p className="mt-2 text-sm text-[var(--dim)]">Based only on what is in your account. Nothing is guessed.</p>
+      <ul className="mt-4 space-y-3">
+        {result.items.map((item) => (
+          <li key={item.label} className="flex items-start gap-3 rounded-2xl border border-[var(--border)] px-4 py-3">
+            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${item.done ? "bg-emerald-100 text-emerald-900" : "bg-[var(--surface2)]"}`}>{item.done ? <Check size={17} /> : <Clock3 size={17} />}</span>
+            <span className="min-w-0 flex-1"><span className="block font-bold">{item.label} · {item.points} points</span><span className="block text-sm text-[var(--dim)]">{scoreAction(item.label, item.done)}</span></span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 async function fileHash(file: File): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -439,9 +529,9 @@ function submissionLinks(kind: string, platform: string): { label: string; url: 
 // invented: the user adds the platform's grievance officer address,
 // except Telegram, whose published abuse contact is abuse@telegram.org.
 function draftMailto(kind: string, c: CaseRow, draft: string): string | null {
-  if (kind !== "it" && kind !== "dmca") return null;
+  if (kind !== "it" && kind !== "dmca" && kind !== "escalation") return null;
   const to = c.platform === "Telegram" ? "abuse@telegram.org" : "";
-  const subject = `Takedown request - HerHonour case #${c.id} - ${c.platform}`;
+  const subject = kind === "escalation" ? `Escalation: 24-hour deadline missed - HerHonour case #${c.id} - ${c.platform}` : `Takedown request - HerHonour case #${c.id} - ${c.platform}`;
   return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(draft)}`;
 }
 
@@ -482,6 +572,16 @@ function AppInner({ initialView }: { initialView?: View }) {
   // home page. It must pre-select that plan at signup — previously the
   // choice was dropped and signup always opened on Suraksha Basic.
   const [signupPlan, setSignupPlan] = useState<"free" | "shield" | "armour" | "agency">("free");
+  const [lang, setLang] = useState<Lang>(() => {
+    if (typeof window === "undefined") return "en";
+    const saved = localStorage.getItem("herhonour-lang");
+    return saved === "hi" || saved === "ml" ? saved : "en";
+  });
+  useEffect(() => { localStorage.setItem("herhonour-lang", lang); }, [lang]);
+  // Emergency 1-tap: Dashboard sets this, Report opens with emergency
+  // pre-checked. Cleared as soon as the user leaves the Report view.
+  const [emergencyPreset, setEmergencyPreset] = useState(false);
+  useEffect(() => { if (view !== "report") setEmergencyPreset(false); }, [view]);
   const [notice, setNotice] = useState("");
   const state = useQuery({
     queryKey: ["state", token],
@@ -501,7 +601,7 @@ function AppInner({ initialView }: { initialView?: View }) {
         
         {(view === "auth" || (initialView !== undefined && initialView !== "home"))
           ? <AuthScreen initialPlan={signupPlan} onAuth={onAuth} onBack={() => setView("home")} />
-          : <Landing onStart={() => setView("auth")} onPricing={(plan) => { setSignupPlan(plan); setView("auth"); }} />}
+          : <Landing lang={lang} onLangChange={setLang} onStart={() => setView("auth")} onPricing={(plan) => { setSignupPlan(plan); setView("auth"); }} />}
       </div>
     );
   }
@@ -537,6 +637,7 @@ function AppInner({ initialView }: { initialView?: View }) {
             <span className="min-w-0"><span className="font-display block truncate text-2xl font-bold leading-none">HerHonour</span><span className="block truncate text-xs text-[var(--dim)]">{`${data.profile.name} · ${planLabel(data.profile.plan)} plan · ${verificationLabel(data.profile.verificationStatus ?? "not_verified")}`}</span></span>
           </button>
           <div className="flex shrink-0 items-center gap-2">
+            <LanguageToggle lang={lang} onChange={setLang} />
             <button type="button" className={btnPrimary} onClick={() => setView("report")}><Siren size={18} /> Report</button>
             <button type="button" className={btnGhost} onClick={logout} aria-label="Log out"><LogOut size={18} /></button>
           </div>
@@ -549,8 +650,8 @@ function AppInner({ initialView }: { initialView?: View }) {
       </header>
       <main className="mx-auto max-w-6xl overflow-x-hidden px-4 pb-44 pt-5 md:pb-12">
         {notice && <div className="mb-4 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 font-semibold" role="status">{notice}</div>}
-        {view === "dashboard" && <Dashboard data={data} go={setView} refresh={invalidate} />}
-        {view === "report" && <ReportForm data={data} done={(id) => { invalidate(); say(`Case #${id} opened. Evidence preserved and takedown tracking started.`); setView("cases"); }} />}
+        {view === "dashboard" && <Dashboard data={data} go={setView} refresh={invalidate} lang={lang} onEmergency={() => { setEmergencyPreset(true); setView("report"); }} />}
+        {view === "report" && <ReportForm data={data} lang={lang} emergencyPreset={emergencyPreset} done={(id, reuploadOf) => { invalidate(); say(reuploadOf ? `Case #${id} opened. This link was already in case #${reuploadOf}. It is back, so this case is linked to it.` : `Case #${id} opened. Evidence preserved and takedown tracking started.`); setView("cases"); }} />}
         {view === "vault" && <Vault data={data} refresh={invalidate} say={say} />}
         {view === "alerts" && <Alerts data={data} refresh={invalidate} say={say} go={setView} />}
         {view === "cases" && <Cases data={data} refresh={invalidate} say={say} go={setView} />}
@@ -558,7 +659,7 @@ function AppInner({ initialView }: { initialView?: View }) {
         {view === "team" && <Team data={data} refresh={invalidate} say={say} go={setView} mode={isAdmin ? "admin" : "agency"} />}
         {view === "admin" && <Team data={data} refresh={invalidate} say={say} go={setView} mode="admin" />}
         {view === "agency" && <Team data={data} refresh={invalidate} say={say} go={setView} mode="agency" />}
-        {view === "help" && <Help data={data} refresh={invalidate} say={say} />}
+        {view === "help" && <Help data={data} refresh={invalidate} say={say} lang={lang} go={setView} />}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)] pb-safe md:hidden" aria-label="Main">
         <div className="flex flex-wrap">
@@ -571,28 +672,28 @@ function AppInner({ initialView }: { initialView?: View }) {
   );
 }
 
-function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan: "free" | "shield" | "armour" | "agency") => void }) {
+function Landing({ onStart, onPricing, lang, onLangChange }: { onStart: () => void; onPricing: (plan: "free" | "shield" | "armour" | "agency") => void; lang: Lang; onLangChange: (l: Lang) => void }) {
   const steps = [
-    { icon: <Fingerprint />, title: "Verify your face — one photo, one video", text: "One clear face photo and one short face video in good light is enough. They are fingerprinted on your own phone, and we check your photo, video and proof — so no one can open a fake account in another woman's name with only a name and a phone number. The originals are never uploaded and never shown." },
-    { icon: <Eye />, title: "We watch for misuse", text: "Monitoring the public web for your name, handle and keywords: Bing and Google News, Reddit public search, public pages on Instagram, X, YouTube, Facebook and Telegram public channels, and the public search indexes of adult sites." },
-    { icon: <BellRing />, title: "You confirm: Yes or No", text: "When something is found, you get an alert. Tap \"Yes, this is me\" and the takedown case opens at once. Tap \"No\" and it is dismissed." },
-    { icon: <Scale />, title: "Removal and legal action", text: "Takedown under the IT Act and DMCA, Google de-indexing, evidence preservation, and a cybercrime complaint draft for cybercrime.gov.in." },
+    { icon: <Fingerprint />, title: t(lang, "step1Title"), text: "One clear face photo and one short face video in good light is enough. They are fingerprinted on your own phone, and we check your photo, video and proof — so no one can open a fake account in another woman's name with only a name and a phone number. The originals are never uploaded and never shown." },
+    { icon: <Eye />, title: t(lang, "step2Title"), text: "Monitoring the public web for your name, handle and keywords: Bing and Google News, Reddit public search, public pages on Instagram, X, YouTube, Facebook and Telegram public channels, and the public search indexes of adult sites." },
+    { icon: <BellRing />, title: t(lang, "step3Title"), text: "When something is found, you get an alert. Tap \"Yes, this is me\" and the takedown case opens at once. Tap \"No\" and it is dismissed." },
+    { icon: <Scale />, title: t(lang, "step4Title"), text: "Takedown under the IT Act and DMCA, Google de-indexing, evidence preservation, and a cybercrime complaint draft for cybercrime.gov.in." },
   ];
   return (
     <main>
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
         <span className="flex items-center gap-2"><img src={logoImg} alt="HerHonour logo" className="h-10 w-10 shrink-0 rounded-xl object-cover" /><span className="font-display text-3xl font-bold">HerHonour</span></span>
-        <button type="button" className={btnGhost} onClick={onStart}>Log in</button>
+        <span className="flex items-center gap-2"><LanguageToggle lang={lang} onChange={onLangChange} /><button type="button" className={btnGhost} onClick={onStart}>Log in</button></span>
       </div>
       <section className="mx-auto grid max-w-6xl items-center gap-8 px-4 pb-10 pt-4 md:grid-cols-2">
         <div>
           <img src={logoImg} alt="HerHonour — Protect Her Dignity" className="mb-5 w-36 rounded-2xl border border-[var(--border)] object-cover" />
           <p className="font-semibold text-[var(--accent2)]">For actresses, influencers — and every woman, everywhere.</p>
-          <h1 className="font-display mt-3 text-5xl font-bold leading-[1.05] md:text-6xl">Every woman is a mother, a life giver. We protect her dignity.</h1>
-          <p className="mt-5 text-lg leading-relaxed text-[var(--dim)]">If a deepfake, morphed or leaked video of you appears anywhere, HerHonour helps you preserve evidence, get it removed fast, and pursue the uploader through the legal route.</p>
+          <h1 className="font-display mt-3 text-5xl font-bold leading-[1.05] md:text-6xl">{t(lang, "heroTitle")}</h1>
+          <p className="mt-5 text-lg leading-relaxed text-[var(--dim)]">{t(lang, "heroSub")}</p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <button type="button" className={`${btnPrimary} px-7 py-3 text-lg`} onClick={onStart}><ShieldCheck size={20} /> Start free protection</button>
-            <button type="button" className={`${btnGhost} px-6 py-3 text-lg`} onClick={onStart}><Siren size={20} /> Report a leak now</button>
+            <button type="button" className={`${btnPrimary} px-7 py-3 text-lg`} onClick={onStart}><ShieldCheck size={20} /> {t(lang, "startFree")}</button>
+            <button type="button" className={`${btnGhost} px-6 py-3 text-lg`} onClick={onStart}><Siren size={20} /> {t(lang, "reportNow")}</button>
           </div>
           <p className="mt-4 flex items-center gap-2 text-sm text-[var(--dim)]"><Lock size={16} /> Free Suraksha Basic for every woman. No original photo or video is ever uploaded.</p>
         </div>
@@ -600,7 +701,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
       </section>
       <section className="border-y border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto max-w-6xl px-4 py-10">
-          <h2 className="font-display text-4xl font-bold">How HerHonour protects you</h2>
+          <h2 className="font-display text-4xl font-bold">{t(lang, "howTitle")}</h2>
           <div className="mt-6 grid gap-5 md:grid-cols-2">
             {steps.map((s, i) => (
               <div key={s.title} className="flex gap-4">
@@ -825,7 +926,7 @@ function EmailPrompt({ data, refresh }: { data: State; refresh?: () => void }) {
   );
 }
 
-function Dashboard({ data, go, refresh }: { data: State; go: (v: View) => void; refresh?: () => void }) {
+function Dashboard({ data, go, refresh, lang, onEmergency }: { data: State; go: (v: View) => void; refresh?: () => void; lang: Lang; onEmergency: () => void }) {
   const checklist = [
     { done: (data.profile.verificationStatus ?? "not_verified") === "verified", label: "Get verified — 1 clear face photo + 1 short face video", view: "vault" as View },
     { done: data.hashes.some((h) => h.status === "active"), label: "Your verified face fingerprint is registered", view: "vault" as View },
@@ -840,7 +941,11 @@ function Dashboard({ data, go, refresh }: { data: State; go: (v: View) => void; 
         <h1 className="font-display text-4xl font-bold">{`Namaste, ${data.profile.name.split(" ")[0]}. You are protected here.`}</h1>
         <p className="mt-1 text-[var(--dim)]">{data.profile.accountType === "admin" ? "Admin workspace — every case and ticket saved in this browser." : `${planLabel(data.profile.plan)} plan · monitoring ${data.profile.platforms.split(",").join(", ")}`}</p>
         <p className="mt-1 text-sm text-[var(--dim)]">{data.profile.email ? `Email: ${data.profile.email}${data.profile.emailVerified ? " · verified" : " · not verified yet"}` : "No email on this account yet — add one below."}</p>
+        {data.profile.trustedContactName && <p className="mt-1 text-sm text-[var(--dim)]">{`Trusted contact: ${data.profile.trustedContactName}${data.profile.trustedContactPhone ? ` · ${data.profile.trustedContactPhone}` : ""}${data.profile.trustedContactEmail ? ` · ${data.profile.trustedContactEmail}` : ""}`}</p>}
         <EmailPrompt data={data} refresh={refresh} />
+        {data.alerts.some((a) => a.status === "pending" && a.isReupload) && (
+          <p className="mt-3 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-900" role="alert">A link you already reported is back. Check Alerts.</p>
+        )}
         {vStatus === "verified" ? (
           <p className="mt-3 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900"><BadgeCheck size={18} /> Verified — your face is protected. You can run scans and open takedown cases.</p>
         ) : (
@@ -860,6 +965,8 @@ function Dashboard({ data, go, refresh }: { data: State; go: (v: View) => void; 
           </button>
         ))}
       </div>
+      <ProtectionScoreCard data={data} />
+      <ScanSchedule plan={data.profile.plan} profile={data.profile} />
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Your protection checklist</h2>
@@ -876,7 +983,7 @@ function Dashboard({ data, go, refresh }: { data: State; go: (v: View) => void; 
           <h2 className="font-display text-3xl font-bold">Latest cases</h2>
           {data.cases.length === 0
             ? <div className="mt-4"><p className="leading-relaxed text-[var(--dim)]">No cases yet — and we pray it stays that way. If a link ever appears, report it and we will track Case opened, Submitted, In Review and Removed with proof.</p><button type="button" className={`${btnPrimary} mt-4`} onClick={() => go("report")}><Siren size={18} /> Report a leak</button></div>
-            : <div className="mt-4 space-y-3">{data.cases.slice(0, 4).map((c) => (
+            : <div className="mt-4 space-y-3">{[...data.cases].sort((a, b) => Number(b.emergency) - Number(a.emergency)).slice(0, 4).map((c) => (
               <button key={c.id} type="button" onClick={() => go("cases")} className="flex w-full items-center gap-3 rounded-2xl border border-[var(--border)] px-4 py-3 text-left">
                 <span className="min-w-0 flex-1"><span className="block truncate font-bold">{`Case #${c.id} · ${c.platform}`}</span><span className="block break-all text-sm text-[var(--dim)]">{c.url}</span></span>
                 <Chip>{statusLabel(c.status)}</Chip>
@@ -884,19 +991,19 @@ function Dashboard({ data, go, refresh }: { data: State; go: (v: View) => void; 
         </section>
       </div>
       <section className="rounded-3xl bg-[var(--accent)] p-6 text-[var(--on-accent)]">
-        <h2 className="font-display text-3xl font-bold">A link is spreading right now?</h2>
-        <p className="mt-1 opacity-90">Open an emergency takedown case (₹1,999 per link). Evidence is preserved first, then the removal drafts are ready in your case.</p>
-        <button type="button" className="mt-4 rounded-full bg-[var(--surface)] px-6 py-3 font-bold text-[var(--accent)]" onClick={() => go("report")}>Start emergency case</button>
+        <h2 className="font-display text-3xl font-bold">{t(lang, "emergencyTitle")}</h2>
+        <p className="mt-1 opacity-90">{t(lang, "emergencySub")}</p>
+        <button type="button" className="mt-4 rounded-full bg-[var(--surface)] px-6 py-3 font-bold text-[var(--accent)]" onClick={onEmergency}>{t(lang, "emergencyTap")}</button>
       </section>
     </div>
   );
 }
 
-function ReportForm({ data, done }: { data: State; done: (id: number) => void }) {
+function ReportForm({ data, done, lang, emergencyPreset }: { data: State; done: (id: number, reuploadOfCaseId?: number | null) => void; lang: Lang; emergencyPreset?: boolean }) {
   const [url, setUrl] = useState(""); const [platform, setPlatform] = useState("Instagram");
   const [contentType, setContentType] = useState<"deepfake" | "leaked" | "morphed" | "impersonation" | "other">("deepfake");
   const [description, setDescription] = useState(""); const [uploaderName, setUploaderName] = useState("");
-  const [uploaderProfileUrl, setUploaderProfileUrl] = useState(""); const [emergency, setEmergency] = useState(false);
+  const [uploaderProfileUrl, setUploaderProfileUrl] = useState(""); const [emergency, setEmergency] = useState(emergencyPreset ?? false);
   const [artistId, setArtistId] = useState<string>(""); const [error, setError] = useState("");
   const [shotName, setShotName] = useState(""); const [shotHash, setShotHash] = useState("");
   const mut = useMutation({
@@ -905,19 +1012,19 @@ function ReportForm({ data, done }: { data: State; done: (id: number) => void })
       description, uploaderName, uploaderProfileUrl, emergency,
       capturedAt: new Date().toLocaleString("en-IN"), screenshotName: shotName, screenshotHash: shotHash,
     }),
-    onSuccess: (r) => done(r.caseId),
+    onSuccess: (r) => done(r.caseId, r.reuploadOfCaseId ?? null),
     onError: (e) => setError(e instanceof Error ? e.message : String(e)),
   });
   const submit = (e: FormEvent) => { e.preventDefault(); if (!url.trim()) { setError("Please paste the link where the content appears."); return; } setError(""); mut.mutate(); };
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Report a leak</h1><p className="mt-1 leading-relaxed text-[var(--dim)]">Paste the link. We preserve the evidence record first — URL, date and time — then open your takedown case with ready-to-send IT Act, DMCA, Google and cybercrime drafts.</p>
+      <div><h1 className="font-display text-4xl font-bold">{t(lang, "reportTitle")}</h1><p className="mt-1 leading-relaxed text-[var(--dim)]">{t(lang, "reportSub")}</p>
       {data.profile.verificationStatus !== "verified" && <p className="mt-3 rounded-2xl border border-[var(--gold)] bg-[var(--surface2)] px-4 py-3 text-sm font-bold leading-relaxed">Only Verified women can open a takedown case — get verified first from Your Verified Face, so no one can report in another woman's name.</p>}</div>
       <form onSubmit={submit} className={`${cardCls} space-y-4`}>
-        <div><label className={labelCls} htmlFor="rep-url">Link where the content appears</label><input id="rep-url" {...FIELDS.reportLeak.url} className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" /></div>
+        <div><label className={labelCls} htmlFor="rep-url">{t(lang, "urlLabel")}</label><input id="rep-url" {...FIELDS.reportLeak.url} className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" inputMode="url" /></div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><label className={labelCls} htmlFor="rep-platform">Platform</label><select id="rep-platform" className={inputCls} value={platform} onChange={(e) => setPlatform(e.target.value)}>{PLATFORMS.map((p) => <option key={p}>{p}</option>)}</select></div>
-          <div><label className={labelCls} htmlFor="rep-type">What is this content?</label>
+          <div><label className={labelCls} htmlFor="rep-platform">{t(lang, "platformLabel")}</label><select id="rep-platform" className={inputCls} value={platform} onChange={(e) => setPlatform(e.target.value)}>{PLATFORMS.map((p) => <option key={p}>{p}</option>)}</select></div>
+          <div><label className={labelCls} htmlFor="rep-type">{t(lang, "whatLabel")}</label>
             <select id="rep-type" className={inputCls} value={contentType} onChange={(e) => setContentType(e.target.value as typeof contentType)}>
               <option value="deepfake">Deepfake video / image</option><option value="leaked">Real leaked video / image</option>
               <option value="morphed">Morphed / edited image</option><option value="impersonation">Fake account impersonating me</option><option value="other">Other misuse</option>
@@ -943,8 +1050,11 @@ function ReportForm({ data, done }: { data: State; done: (id: number) => void })
         </div>
         <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-[var(--border)] p-4">
           <input type="checkbox" className="mt-1 h-5 w-5" checked={emergency} onChange={(e) => setEmergency(e.target.checked)} />
-          <span><span className="font-bold">Emergency takedown — ₹1,999 for this link</span><span className="block text-sm text-[var(--dim)]">Front of the queue, highest priority. Recorded in your billing. There is no online payment yet — the team confirms payment manually and will contact you.</span></span>
+          <span><span className="font-bold">{t(lang, "emergencyLabel")}</span><span className="block text-sm text-[var(--dim)]">Front of the queue, highest priority. Recorded in your billing. There is no online payment yet — the team confirms payment manually and will contact you.</span></span>
         </label>
+        {emergency && (
+          <p className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-bold leading-relaxed text-rose-900" role="status">Emergency priority: evidence is preserved first, your case goes to the front of the queue for the HerHonour team, and the drafts are ready to send. The team files it and you also submit via the real link. The app does not file it to the platform by itself.</p>
+        )}
         {error && <p className="rounded-xl bg-rose-100 px-3 py-2 font-semibold text-rose-900" role="alert">{error}</p>}
         <button type="submit" className={`${btnPrimary} w-full py-3 text-lg`} disabled={mut.isPending || data.profile.verificationStatus !== "verified"}><Siren size={20} /> {mut.isPending ? "Preserving evidence…" : "Preserve evidence and open case"}</button>
       </form>
@@ -976,6 +1086,7 @@ function Vault({ data, refresh, say }: { data: State; refresh: () => void; say: 
     <div className="space-y-5">
       <div><h1 className="font-display text-4xl font-bold">Your verified face</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">One verified face is enough. Register 1 clear face photo and 1 short face video — the fingerprint is created on your device, the originals are never uploaded and never shown. That one face is your verified face on this account, so only you can scan and report in your name. The scan searches the public web for your name, handle and keywords, never by your face fingerprint. We protect your dignity, not a pile of photos.</p></div>
       <VerificationForm data={data} refresh={refresh} say={say} />
+      <FaceMatchNote />
       <section className={cardCls}>
         <h2 className="flex items-center gap-2 text-xl font-bold"><Fingerprint /> Register a fingerprint — 1 photo + 1 video</h2>
         <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Your verified face is 1 photo and 1 video. {hasPhoto && hasVideo ? "You already have both — replace one only if it is the same face and the earlier one was unclear." : hasPhoto ? "You already have your face photo — now add your face video." : hasVideo ? "You already have your face video — now add your face photo." : "Add your clear face photo first, then your short face video."}</p>
@@ -1035,7 +1146,7 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
   });
   const scan = useMutation({
     mutationFn: () => api.runMonitoringScan({ sessionToken: sessionToken() }),
-    onSuccess: (r) => { refresh(); setScanSources({ reached: r.sourcesReached ?? [], failed: r.sourcesFailed ?? [] }); setScanMsg(`Scan complete. ${r.found ? `${r.found} new public mention${r.found === 1 ? "" : "s"} found for your review below.` : "No new public mentions found this time."}${r.weakFiltered ? ` ${r.weakFiltered} weak match${r.weakFiltered === 1 ? " was" : "es were"} hidden because they did not clearly mention you.` : ""}`); },
+    onSuccess: (r) => { refresh(); setScanSources({ reached: r.sourcesReached ?? [], failed: r.sourcesFailed ?? [] }); setScanMsg(`Scan complete. ${r.found ? `${r.found} new public mention${r.found === 1 ? "" : "s"} found for your review below.` : "No new public mentions found this time."}${r.reuploads ? ` ${r.reuploads} of these ${r.reuploads === 1 ? "is" : "are"} a re-upload of a link you already reported.` : ""}${r.weakFiltered ? ` ${r.weakFiltered} weak match${r.weakFiltered === 1 ? " was" : "es were"} hidden because they did not clearly mention you.` : ""}`); },
     onError: (e) => { setScanSources(null); setScanMsg(e instanceof Error ? e.message : String(e)); },
   });
   const respond = useMutation({
@@ -1081,12 +1192,15 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
           </div>
         )}
       </section>
+      <ScanSchedule plan={data.profile.plan} profile={data.profile} />
+      <FaceMatchNote />
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Waiting for your decision ({pending.length})</h2>
         {pending.length === 0 && <p className={`${cardCls} text-[var(--dim)]`}>No alerts waiting. Run a scan, and any new public mention of you will appear here for your Yes / No decision.</p>}
         {pending.map((a) => (
           <article key={a.id} className={cardCls}>
-            <div className="flex flex-wrap items-center gap-2"><Chip tone="bg-amber-100 text-amber-900">Possible match</Chip><span className="text-sm text-[var(--dim)]">{`${a.source} · ${fmtDate(a.createdAt)}`}</span></div>
+            <div className="flex flex-wrap items-center gap-2"><Chip tone="bg-amber-100 text-amber-900">Possible match</Chip>{a.isReupload && <Chip tone="bg-rose-100 text-rose-900">Re-upload</Chip>}<span className="text-sm text-[var(--dim)]">{`${a.source} · ${fmtDate(a.createdAt)}`}</span></div>
+            {a.isReupload && <p className="mt-2 text-sm font-bold text-rose-900">{a.reuploadOfCaseId != null ? `This link was already in case #${a.reuploadOfCaseId}. It is back.` : "This link was already reported before. It is back."}</p>}
             <h3 className="mt-2 text-lg font-bold break-words">{a.title}</h3>
             {a.snippet && <p className="mt-1 line-clamp-3 text-sm leading-relaxed text-[var(--dim)]">{a.snippet}</p>}
             <a href={a.url} target="_blank" rel="noreferrer" className="mt-2 block break-all font-semibold text-[var(--accent2)] underline">{a.url}</a>
@@ -1109,7 +1223,7 @@ function Alerts({ data, refresh, say, go }: { data: State; refresh: () => void; 
         ))}
       </section>
       {past.length > 0 && <section className="space-y-3"><h2 className="font-display text-3xl font-bold">Past alerts</h2>
-        {past.map((a) => <article key={a.id} className={`${cardCls} py-4`}><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 flex-1 truncate font-bold">{a.title}</span><Chip>{statusLabel(a.status)}</Chip></div><p className="mt-1 truncate text-sm text-[var(--dim)]">{a.url}</p></article>)}
+        {past.map((a) => <article key={a.id} className={`${cardCls} py-4`}><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 flex-1 truncate font-bold">{a.title}</span><span className="flex items-center gap-2">{a.isReupload && <Chip tone="bg-rose-100 text-rose-900">Re-upload</Chip>}<Chip>{statusLabel(a.status)}</Chip></span></div><p className="mt-1 truncate text-sm text-[var(--dim)]">{a.url}</p>{a.isReupload && <p className="mt-1 text-sm font-bold text-rose-900">{a.reuploadOfCaseId != null ? `This link was already in case #${a.reuploadOfCaseId}. It is back.` : "This link was already reported before. It is back."}</p>}</article>)}
       </section>}
     </div>
   );
@@ -1152,6 +1266,9 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
   // a short message under it, naming the file to look for.
   const [downloadedDraft, setDownloadedDraft] = useState<string | null>(null);
   const [downloadedEvidence, setDownloadedEvidence] = useState(false);
+  const [downloadedPack, setDownloadedPack] = useState(false);
+  const [copiedLegal, setCopiedLegal] = useState(false);
+  const [downloadedLegal, setDownloadedLegal] = useState(false);
   const [updateError, setUpdateError] = useState("");
   const [evUrl, setEvUrl] = useState(""); const [evNotes, setEvNotes] = useState("");
   const ev = data.evidence.filter((e) => e.caseId === c.id);
@@ -1162,12 +1279,26 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
     onSuccess: () => { refresh(); setNote(""); say(`Case #${c.id} updated: ${statusLabel(status)}.`); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
+  const markEscalation = useMutation({
+    mutationFn: () => api.markEscalationSent({ sessionToken: sessionToken(), caseId: c.id }),
+    onSuccess: () => { refresh(); say(`Escalation for case #${c.id} marked as sent. Keep the sent copy safe.`); },
+    onError: (e) => say(e instanceof Error ? e.message : String(e)),
+  });
   const addEv = useMutation({
     mutationFn: () => api.addEvidence({ sessionToken: sessionToken(), caseId: c.id, url: evUrl, capturedAt: new Date().toLocaleString("en-IN"), screenshotName: "", screenshotHash: "", notes: evNotes }),
     onSuccess: () => { refresh(); setEvUrl(""); setEvNotes(""); say("Evidence preserved in the case."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
-  const draft = draftFor(draftKind, c, data.profile.name, data.profile.phone);
+  // The escalation draft comes from lib/future.ts. It says plainly
+  // that the user or the team sends it: the app never auto-files it.
+  const draft = draftKind === "escalation" ? escalationDraft(c, data.profile.name, data.profile.phone) : draftFor(draftKind, c, data.profile.name, data.profile.phone);
+  const legalDraft = legalRequestDraft(c, data.profile.name, data.profile.phone, data.profile.email);
+  const showDeadline = c.status !== "removed" && c.status !== "rejected";
+  const deadline = deadlineForCase(c);
+  const overdue = isOverdue(c);
+  const hours = Math.max(0, Math.floor(hoursLeft(c)));
+  const draftKinds: [string, string][] = [["it", "IT Act takedown"], ["dmca", "DMCA notice"], ["google", "Google de-indexing"], ["cyber", "Cybercrime complaint"]];
+  if (overdue) draftKinds.push(["escalation", "Escalation after 24 hours"]);
   const mailto = draftMailto(draftKind, c, draft);
   const links = submissionLinks(draftKind, c.platform);
   const steps = ["opened", "submitted", "in_review", "removed"];
@@ -1178,6 +1309,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
         <span className="flex flex-wrap items-center gap-2">
           <span className="text-lg font-extrabold">Case #{c.id}</span><Chip>{statusLabel(c.status)}</Chip>
           {c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
+          {showDeadline && (overdue ? <Chip tone="bg-rose-100 text-rose-900">OVERDUE</Chip> : <Chip tone="bg-amber-100 text-amber-900">{`${hours}h left`}</Chip>)}
           <span className="text-sm font-semibold text-[var(--dim)]">{`${c.platform} · ${contentTypeLabel(c.contentType)} · ${fmtDate(c.createdAt)}${artist ? ` · for ${artist.name}` : ""}${data.profile.accountType === "admin" ? ` · ${c.ownerName}` : ""}`}</span>
         </span>
         <span className="mt-1 block break-all text-sm text-[var(--dim)]">{c.url}</span>
@@ -1192,6 +1324,17 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
       </div>
       {open && (
         <div className="mt-5 space-y-6 border-t border-[var(--border)] pt-5">
+          {showDeadline && (
+            <div className={`rounded-2xl border px-4 py-3 ${overdue ? "border-rose-300 bg-rose-50" : "border-[var(--gold)] bg-[var(--surface2)]"}`}>
+              {overdue ? (
+                <p className="font-bold text-rose-900" role="alert">OVERDUE: 24 hours have passed without removal.</p>
+              ) : (
+                <p className="font-bold">Platform deadline: {fmtDate(deadline.toISOString())}. {hours} hours left under IT Rules Rule 3(2)(b), 24 hours.</p>
+              )}
+              {overdue && c.escalationAt ? <p className="mt-1 text-sm font-semibold text-rose-900">Escalation sent on {fmtDate(c.escalationAt)}.</p> : null}
+              <p className="mt-1 text-sm text-[var(--dim)]">The 24 hour deadline runs from when you reported this case.</p>
+            </div>
+          )}
           {c.description && <p className="leading-relaxed">{c.description}</p>}
           <div className="grid gap-4 md:grid-cols-2">
             <section className="rounded-2xl bg-[var(--surface2)] p-4">
@@ -1208,7 +1351,7 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
           <section>
             <h3 className="font-display text-2xl font-bold">Ready-to-send drafts</h3>
             <div className="mt-3 flex flex-wrap gap-2">
-              {[["it", "IT Act takedown"], ["dmca", "DMCA notice"], ["google", "Google de-indexing"], ["cyber", "Cybercrime complaint"]].map(([id, label]) => (
+              {draftKinds.map(([id, label]) => (
                 <button key={id} type="button" aria-pressed={draftKind === id} onClick={() => setDraftKind(id ?? "it")} className={`rounded-full border px-3.5 py-2 text-sm font-bold ${draftKind === id ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)]"}`}>{label}</button>
               ))}
             </div>
@@ -1218,6 +1361,11 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
               <button type="button" className={btnPrimary} onClick={async () => { await navigator.clipboard.writeText(draft); setCopiedKind(draftKind); say("Draft copied. Paste it into the platform grievance form or email."); window.setTimeout(() => setCopiedKind((k) => (k === draftKind ? null : k)), 3000); }}>{copiedKind === draftKind ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy draft</>}</button>
               <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-case-${c.id}-${draftKind}.txt`, draft); if (ok) { setDownloadedDraft(draftKind); window.setTimeout(() => setDownloadedDraft((k) => (k === draftKind ? null : k)), 5000); } say(ok ? "Draft downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy draft instead, then paste it into a note or email."); }}>{downloadedDraft === draftKind ? <><Check size={16} /> Downloaded</> : <><Download size={16} /> Download draft as .txt</>}</button>
               {mailto && <a className={btnGhost} href={mailto}>Email this draft</a>}
+              {draftKind === "escalation" && (
+                <button type="button" className={btnPrimary} disabled={markEscalation.isPending || Boolean(c.escalationAt)} onClick={() => markEscalation.mutate()}>
+                  {c.escalationAt ? "Escalation sent" : markEscalation.isPending ? "Marking sent…" : "Mark escalation sent"}
+                </button>
+              )}
               {draftKind === "cyber" && <span className="self-center text-sm font-semibold text-[var(--dim)]">File it at cybercrime.gov.in → Report Women/Child Related Crime</span>}
             </div>
             {downloadedDraft === draftKind && <p className="mt-2 rounded-xl bg-emerald-100 px-3 py-2 font-semibold text-emerald-900" role="status">Downloaded — check your Downloads folder for {`herhonour-case-${c.id}-${draftKind}.txt`}</p>}
@@ -1226,13 +1374,28 @@ function CaseCard({ c, data, open, toggle, refresh, say }: { c: CaseRow; data: S
                 <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className={btnGhost}>{l.label} ↗</a>
               ))}
             </div>
+            {draftKind === "escalation" && <p className="mt-2 text-sm font-semibold">You send this draft yourself, or the HerHonour team sends it. The app does not file it for you.</p>}
             <p className="mt-2 text-sm text-[var(--dim)]">HerHonour drafts the complaint and opens the real submission page for you. The platform itself decides on removal; this app does not file it for you.</p>
+          </section>
+          <section>
+            <h3 className="font-display text-2xl font-bold">Uploader legal request pack</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">The public uploader details are shown above. Private IP, phone and email come only through a police legal request. HerHonour never hands them out directly.</p>
+            <label className="sr-only" htmlFor={`legal-draft-${c.id}`}>Legal request draft</label>
+            <textarea id={`legal-draft-${c.id}`} className={`${inputCls} mt-3 font-mono text-sm`} rows={10} readOnly value={legalDraft} />
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={btnPrimary} onClick={async () => { await navigator.clipboard.writeText(legalDraft); setCopiedLegal(true); say("Legal request draft copied."); window.setTimeout(() => setCopiedLegal(false), 3000); }}>{copiedLegal ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy legal request</>}</button>
+              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-legal-request-case-${c.id}.txt`, legalDraft); if (ok) { setDownloadedLegal(true); window.setTimeout(() => setDownloadedLegal(false), 5000); } say(ok ? "Legal request downloaded. Check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy legal request instead."); }}>{downloadedLegal ? <><Check size={16} /> Downloaded</> : <><Download size={16} /> Download as .txt</>}</button>
+            </div>
+            {downloadedLegal && <p className="mt-2 rounded-xl bg-emerald-100 px-3 py-2 font-semibold text-emerald-900" role="status">Downloaded. Check your Downloads folder for {`herhonour-legal-request-case-${c.id}.txt`}</p>}
           </section>
           <section>
             <h3 className="font-display text-2xl font-bold">Preserved evidence ({ev.length})</h3>
             <div className="mt-3">
               <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-evidence-case-${c.id}.txt`, evidenceText(c, data)); if (ok) { setDownloadedEvidence(true); window.setTimeout(() => setDownloadedEvidence(false), 5000); } say(ok ? "Evidence file downloaded — check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy on the draft above, or take a screenshot of this case, and try again."); }}>{downloadedEvidence ? <><Check size={16} /> Downloaded</> : <><Download size={16} /> Download evidence file</>}</button>
               {downloadedEvidence && <p className="mt-2 rounded-xl bg-emerald-100 px-3 py-2 font-semibold text-emerald-900" role="status">Downloaded — check your Downloads folder for {`herhonour-evidence-case-${c.id}.txt`}</p>}
+              <button type="button" className={btnGhost} onClick={async () => { const ok = await downloadText(`herhonour-evidence-pack-case-${c.id}.txt`, evidencePackText(c, data.profile, ev, events, data.hashes)); if (ok) { setDownloadedPack(true); window.setTimeout(() => setDownloadedPack(false), 5000); } say(ok ? "Evidence pack downloaded. Check your Downloads folder for the .txt file." : "Download did not start on this browser. Tap Copy on the draft above, or take a screenshot of this case, and try again."); }}>{downloadedPack ? <><Check size={16} /> Downloaded</> : <><Download size={16} /> Download evidence pack</>}</button>
+              {downloadedPack && <p className="mt-2 rounded-xl bg-emerald-100 px-3 py-2 font-semibold text-emerald-900" role="status">Downloaded. Check your Downloads folder for {`herhonour-evidence-pack-case-${c.id}.txt`}</p>}
+              <p className="mt-2 text-sm font-semibold">Preserved record, not a court order.</p>
               <p className="mt-2 text-sm text-[var(--dim)]">A timestamped record for this case: URL, platform, uploader public details, date and time reported, screenshot name and hash, all case events and verification status.</p>
             </div>
             <div className="mt-3 space-y-2">
@@ -1328,15 +1491,15 @@ function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say
 }
 
 function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => void; say: (m: string) => void; go: (v: View) => void; mode: "admin" | "agency" }) {
-  const [name, setName] = useState(""); const [handle, setHandle] = useState(""); const [phone, setPhone] = useState("");
+  const [name, setName] = useState(""); const [handle, setHandle] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState("");
   // The first account becomes admin, so an Agency-plan admin must still
   // reach the Agency roster. Admin and Agency are separate views now:
   // "admin" shows the HerHonour queue, "agency" shows the artist roster.
   // A non-admin opening the admin view falls through to the roster.
   const isAdmin = data.profile.accountType === "admin" && mode === "admin";
   const add = useMutation({
-    mutationFn: () => api.addArtist({ sessionToken: sessionToken(), name, handle, phone }),
-    onSuccess: () => { refresh(); setName(""); setHandle(""); setPhone(""); say("Artist added to your roster."); },
+    mutationFn: () => api.addArtist({ sessionToken: sessionToken(), name, handle, phone, email }),
+    onSuccess: () => { refresh(); setName(""); setHandle(""); setPhone(""); setEmail(""); say("Artist added to your roster."); },
     onError: (e) => say(e instanceof Error ? e.message : String(e)),
   });
   const remove = useMutation({
@@ -1355,7 +1518,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
         </div>
         <section className={cardCls}>
           <h2 className="font-display text-3xl font-bold">Case queue</h2>
-          {data.cases.length === 0 ? <p className="mt-3 text-[var(--dim)]">No cases yet.</p> : <div className="mt-4 space-y-2">{data.cases.map((c) => (
+          {data.cases.length === 0 ? <p className="mt-3 text-[var(--dim)]">No cases yet.</p> : <div className="mt-4 space-y-2">{[...data.cases].sort((a, b) => Number(b.emergency) - Number(a.emergency)).map((c) => (
             <button key={c.id} type="button" onClick={() => go("cases")} className="flex w-full flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] px-4 py-3 text-left">
               <strong>Case #{c.id}</strong><Chip>{statusLabel(c.status)}</Chip>{c.emergency && <Chip tone="bg-rose-100 text-rose-900">Emergency</Chip>}
               <span className="min-w-0 flex-1 break-all text-sm text-[var(--dim)]">{`${c.ownerName} · ${c.platform} · ${c.url}`}</span>
@@ -1381,6 +1544,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
           <div><label className={labelCls} htmlFor="art-name">Artist name</label><input id="art-name" {...FIELDS.addArtist.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><label className={labelCls} htmlFor="art-handle">Handle</label><input id="art-handle" {...FIELDS.addArtist.handle} className={inputCls} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@handle" /></div>
           <div><label className={labelCls} htmlFor="art-phone">Phone</label><input id="art-phone" {...FIELDS.addArtist.phone} className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></div>
+          <div><label className={labelCls} htmlFor="art-email">Email</label><input id="art-email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" type="email" placeholder="artist@example.com" /></div>
         </div>
         <button type="button" className={`${btnPrimary} mt-4`} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()}><Users size={18} /> Add artist</button>
         {data.profile.plan !== "agency" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: choose the Agency Armour plan in Pricing to cover the full roster.</p>}
@@ -1393,7 +1557,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
           return (
             <article key={a.id} className={cardCls}>
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h3 className="text-lg font-bold break-words">{a.name}</h3><p className="text-sm text-[var(--dim)] break-words">{`${a.handle}${a.phone ? ` · ${a.phone}` : ""} · ${artistCases.length} case${artistCases.length === 1 ? "" : "s"} · ${artistCases.filter((c) => c.status === "removed").length} removed`}</p></div>
+                <div><h3 className="text-lg font-bold break-words">{a.name}</h3><p className="text-sm text-[var(--dim)] break-words">{`${a.handle}${a.phone ? ` · ${a.phone}` : ""}${a.email ? ` · ${a.email}` : " · Email not recorded"} · ${artistCases.length} case${artistCases.length === 1 ? "" : "s"} · ${artistCases.filter((c) => c.status === "removed").length} removed`}</p><p className="mt-1 text-sm font-semibold">Verification: <Chip>{verificationLabel(a.verificationStatus ?? "not_verified")}</Chip></p><p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">Ask the artist to verify herself from her own account. Agency cannot verify another woman's face for her.</p></div>
                 <div className="flex gap-2">
                   <button type="button" className={btnGhost} onClick={() => go("report")}><Siren size={16} /> Report for her</button>
                   <button type="button" className={btnGhost} aria-label={`Remove ${a.name}`} onClick={() => remove.mutate(a.id)}><Trash2 size={16} /></button>
@@ -1407,10 +1571,18 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
   );
 }
 
-function Help({ data, refresh, say }: { data: State; refresh: () => void; say: (m: string) => void }) {
+function Help({ data, refresh, say, lang, go }: { data: State; refresh: () => void; say: (m: string) => void; lang: Lang; go: (v: View) => void }) {
   const [category, setCategory] = useState("Legal support"); const [subject, setSubject] = useState(""); const [message, setMessage] = useState("");
+  const [tcName, setTcName] = useState(data.profile.trustedContactName ?? "");
+  const [tcPhone, setTcPhone] = useState(data.profile.trustedContactPhone ?? "");
+  const [tcEmail, setTcEmail] = useState(data.profile.trustedContactEmail ?? "");
   const [replies, setReplies] = useState<Record<number, string>>({}); const [ticketError, setTicketError] = useState("");
   const isAdmin = data.profile.accountType === "admin";
+  const saveTrusted = useMutation({
+    mutationFn: () => api.updateProfile({ sessionToken: sessionToken(), publicName: data.profile.publicName, handle: data.profile.handle, country: data.profile.country, keywords: data.profile.keywords, platforms: data.profile.platforms, trustedContactName: tcName, trustedContactPhone: tcPhone, trustedContactEmail: tcEmail }),
+    onSuccess: () => { refresh(); say("Trusted contact saved."); },
+    onError: (e) => say(e instanceof Error ? e.message : String(e)),
+  });
   const create = useMutation({
     mutationFn: () => api.createTicket({ sessionToken: sessionToken(), category, subject, message }),
     onSuccess: () => { refresh(); setSubject(""); setMessage(""); say("Ticket saved on this device. Until the shared team inbox is live, the team is not notified automatically — for urgent help, call 1930 or 112."); },
@@ -1423,7 +1595,16 @@ function Help({ data, refresh, say }: { data: State; refresh: () => void; say: (
   });
   return (
     <div className="space-y-6">
-      <div><h1 className="font-display text-4xl font-bold">Help & legal support</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">You are not alone in this. Here is the legal path in plain words, and a direct line to the HerHonour team.</p></div>
+      <div><h1 className="font-display text-4xl font-bold">{t(lang, "helpTitle")}</h1><p className="mt-1 max-w-3xl leading-relaxed text-[var(--dim)]">You are not alone in this. Here is the legal path in plain words, and a direct line to the HerHonour team.</p></div>
+      <section className="rounded-3xl border border-rose-300 bg-rose-50 p-6">
+        <h2 className="font-display text-3xl font-bold text-rose-900">Panic: I need help now</h2>
+        <p className="mt-2 leading-relaxed text-rose-900">If you are in danger right now, call for help first. Preserve the evidence after you are safe.</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <a className="inline-flex items-center justify-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 font-semibold text-white" href="tel:1930">{t(lang, "call1930")}</a>
+          <a className="inline-flex items-center justify-center gap-2 rounded-full bg-rose-600 px-5 py-2.5 font-semibold text-white" href="tel:112">{t(lang, "call112")}</a>
+          <button type="button" className={btnPrimary} onClick={() => go("report")}>Preserve evidence now</button>
+        </div>
+      </section>
       <section className="grid gap-5 md:grid-cols-3">
         {[
           { title: "1. Platform removal — 24 hours", text: "Under Rule 3(2)(b) of the IT Rules, 2021, when you complain about intimate or morphed content depicting you, the platform must remove or disable access within 24 hours. Use the IT Act draft inside your case." },
@@ -1432,8 +1613,19 @@ function Help({ data, refresh, say }: { data: State; refresh: () => void; say: (
         ].map((s) => <article key={s.title} className={cardCls}><h2 className="text-lg font-bold">{s.title}</h2><p className="mt-2 leading-relaxed text-[var(--dim)]">{s.text}</p></article>)}
       </section>
       <section className={cardCls}>
-        <h2 className="font-display text-3xl font-bold">In immediate danger?</h2>
-        <p className="mt-2 leading-relaxed text-[var(--dim)]">If someone is threatening you or demanding money over a video, do not pay and do not delete the messages. Preserve evidence here, then call <strong className="text-[var(--text)]">1930</strong> (cybercrime) or <strong className="text-[var(--text)]">112</strong> (emergency) in India, and file at <strong className="text-[var(--text)]">cybercrime.gov.in</strong>.</p>
+        <h2 className="font-display text-3xl font-bold">{t(lang, "dangerTitle")}</h2>
+        <p className="mt-2 leading-relaxed text-[var(--dim)]">{t(lang, "dangerText")}</p>
+      </section>
+      <section className={cardCls}>
+        <h2 className="font-display text-3xl font-bold">Your trusted contact</h2>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">When you open an emergency case we will email your trusted contact (if email is connected; demo until the email key is connected).</p>
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          <div><label className={labelCls} htmlFor="tc-name">Trusted contact name</label><input id="tc-name" className={inputCls} value={tcName} onChange={(e) => setTcName(e.target.value)} placeholder="Someone you trust" /></div>
+          <div><label className={labelCls} htmlFor="tc-phone">Trusted contact phone</label><input id="tc-phone" className={inputCls} value={tcPhone} onChange={(e) => setTcPhone(e.target.value)} inputMode="tel" /></div>
+          <div><label className={labelCls} htmlFor="tc-email">Trusted contact email</label><input id="tc-email" className={inputCls} value={tcEmail} onChange={(e) => setTcEmail(e.target.value)} inputMode="email" type="email" placeholder="trusted@example.com" /></div>
+        </div>
+        <button type="button" className={`${btnPrimary} mt-4`} disabled={saveTrusted.isPending} onClick={() => saveTrusted.mutate()}>{saveTrusted.isPending ? "Saving…" : "Save trusted contact"}</button>
+        {data.profile.trustedContactName && <p className="mt-3 text-sm font-semibold">Saved trusted contact: {data.profile.trustedContactName}{data.profile.trustedContactPhone ? ` · ${data.profile.trustedContactPhone}` : ""}{data.profile.trustedContactEmail ? ` · ${data.profile.trustedContactEmail}` : ""}</p>}
       </section>
       <div className="grid gap-5 lg:grid-cols-2">
         <form onSubmit={(e) => { e.preventDefault(); if (!subject.trim()) { setTicketError("Please add a subject."); return; } if (!message.trim()) { setTicketError("Please write your message."); return; } setTicketError(""); create.mutate(); }} className={`${cardCls} space-y-4`}>
