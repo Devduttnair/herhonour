@@ -184,6 +184,20 @@ create table if not exists sessions (
   created_at timestamptz not null default now()
 );
 
+-- Futuristic upgrade (2026-12-10): trusted contact, case submission /
+-- escalation timestamps, re-upload flags, artist contact + verification.
+-- ALTERs so existing databases gain the columns without a rebuild.
+alter table profiles add column if not exists trusted_contact_name text not null default '';
+alter table profiles add column if not exists trusted_contact_phone text not null default '';
+alter table profiles add column if not exists trusted_contact_email text not null default '';
+alter table cases add column if not exists submitted_at timestamptz;
+alter table cases add column if not exists escalation_at timestamptz;
+alter table alerts add column if not exists is_reupload boolean not null default false;
+alter table alerts add column if not exists reupload_of_case_id bigint;
+alter table artists add column if not exists email text not null default '';
+alter table artists add column if not exists verification_status text not null default 'not_verified' check (verification_status in ('not_verified', 'verified'));
+alter table artists add column if not exists last_scan_at timestamptz;
+
 -- Indexes for the queries lib/api.ts runs.
 create index if not exists idx_cases_profile on cases (profile_id);
 create index if not exists idx_case_events_case on case_events (case_id);

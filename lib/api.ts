@@ -42,6 +42,10 @@ type Profile = {
   // (see submitVerification below).
   verificationStatus: string; verificationNote: string;
   publicName: string; handle: string; country: string; keywords: string; platforms: string;
+  // Trusted contact (added 2026-12-10, futuristic upgrade): a person
+  // the woman trusts, contacted only with her consent if she cannot
+  // be reached about an urgent case. Never shared with a platform.
+  trustedContactName: string; trustedContactPhone: string; trustedContactEmail: string;
   createdAt: string;
 };
 type VerificationRow = {
@@ -55,12 +59,12 @@ type OtpRequest = { id: number; name: string; phone: string; email: string; pinH
 // verifies it with a 6-digit email code, same as at signup.
 type EmailCodeRow = { id: number; profileId: number; email: string; code: string; expiresAt: string; createdAt: string };
 type HashRow = { id: number; profileId: number; label: string; fileName: string; fileType: string; fileSize: number; sha256: string; status: "active" | "revoked"; createdAt: string };
-type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "opened" | "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string };
+type CaseRow = { id: number; profileId: number; artistId: number | null; url: string; platform: string; contentType: string; description: string; uploaderName: string; uploaderProfileUrl: string; status: "opened" | "submitted" | "in_review" | "removed" | "rejected"; priority: string; emergency: number; proofNote: string; legalStatus: "none" | "requested" | "filed" | "received"; createdAt: string; updatedAt: string; submittedAt: string; escalationAt: string };
 type EvidenceRow = { id: number; caseId: number; url: string; capturedAt: string; screenshotName: string; screenshotHash: string; notes: string; createdAt: string };
 type EventRow = { id: number; caseId: number; label: string; note: string; createdAt: string };
-type AlertRow = { id: number; profileId: number; title: string; url: string; source: string; snippet: string; status: "pending" | "confirmed" | "dismissed"; createdAt: string };
+type AlertRow = { id: number; profileId: number; title: string; url: string; source: string; snippet: string; status: "pending" | "confirmed" | "dismissed"; createdAt: string; isReupload: boolean; reuploadOfCaseId: number | null };
 type SubRow = { id: number; profileId: number; plan: string; amount: number; status: "active" | "pending_payment" | "cancelled"; note: string; createdAt: string };
-type ArtistRow = { id: number; agencyProfileId: number; name: string; handle: string; phone: string; createdAt: string };
+type ArtistRow = { id: number; agencyProfileId: number; name: string; handle: string; phone: string; createdAt: string; email: string; verificationStatus: string; lastScanAt: string };
 type TicketRow = { id: number; profileId: number; category: string; subject: string; message: string; status: "open" | "answered" | "closed"; reply: string; createdAt: string };
 type SessionRow = { id: number; profileId: number; tokenHash: string; expiresAt: string; createdAt: string };
 
@@ -121,6 +125,26 @@ function loadDB(): DB {
         for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
           if (typeof prof.email !== "string") { prof.email = ""; changed = true; }
           if (typeof prof.emailVerified !== "boolean") { prof.emailVerified = false; changed = true; }
+          // Trusted contact (2026-12-10): default "" for old profiles.
+          if (typeof prof.trustedContactName !== "string") { prof.trustedContactName = ""; changed = true; }
+          if (typeof prof.trustedContactPhone !== "string") { prof.trustedContactPhone = ""; changed = true; }
+          if (typeof prof.trustedContactEmail !== "string") { prof.trustedContactEmail = ""; changed = true; }
+        }
+        // Cases (2026-12-10): submittedAt / escalationAt default "".
+        for (const c of (parsed.cases as unknown as Record<string, unknown>[]) ?? []) {
+          if (typeof c.submittedAt !== "string") { c.submittedAt = ""; changed = true; }
+          if (typeof c.escalationAt !== "string") { c.escalationAt = ""; changed = true; }
+        }
+        // Alerts (2026-12-10): re-upload flags default false / null.
+        for (const a of (parsed.alerts as unknown as Record<string, unknown>[]) ?? []) {
+          if (typeof a.isReupload !== "boolean") { a.isReupload = false; changed = true; }
+          if (!(a.reuploadOfCaseId === null || typeof a.reuploadOfCaseId === "number")) { a.reuploadOfCaseId = null; changed = true; }
+        }
+        // Artists (2026-12-10): email / verificationStatus / lastScanAt.
+        for (const ar of (parsed.artists as unknown as Record<string, unknown>[]) ?? []) {
+          if (typeof ar.email !== "string") { ar.email = ""; changed = true; }
+          if (typeof ar.verificationStatus !== "string" || (ar.verificationStatus !== "verified" && ar.verificationStatus !== "not_verified")) { ar.verificationStatus = "not_verified"; changed = true; }
+          if (typeof ar.lastScanAt !== "string") { ar.lastScanAt = ""; changed = true; }
         }
         for (const req of (parsed.otpRequests as unknown as Record<string, unknown>[]) ?? []) {
           if (typeof req.email !== "string") { req.email = ""; changed = true; }
@@ -172,6 +196,17 @@ function nowISO(): string {
   return new Date().toISOString();
 }
 
+// Normalise a URL for re-upload matching: lowercase, strip "www.",
+// strip trailing slashes. Two links that differ only in those ways
+// are the same link.
+function normalizeUrl(u: string): string {
+  let v = (u ?? "").trim().toLowerCase();
+  v = v.replace(/^https?:\/\/www\./, (m) => m.slice(0, m.length - 4));
+  v = v.replace(/^www\./, "");
+  v = v.replace(/\/+$/, "");
+  return v;
+}
+
 async function sha(text: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -185,6 +220,8 @@ function toProfile(p: Profile) {
     verificationNote: p.verificationNote ?? "",
     publicName: p.publicName, handle: p.handle, country: p.country, keywords: p.keywords,
     platforms: p.platforms, createdAt: p.createdAt,
+    trustedContactName: p.trustedContactName ?? "", trustedContactPhone: p.trustedContactPhone ?? "",
+    trustedContactEmail: p.trustedContactEmail ?? "",
   };
 }
 
@@ -320,7 +357,9 @@ export const api = {
       accountType, plan,
       verificationStatus: "not_verified", verificationNote: "",
       publicName: req.name, handle: "", country: "India", keywords: "",
-      platforms: "Google,Instagram,X,Telegram,Reddit", createdAt: nowISO(),
+      platforms: "Google,Instagram,X,Telegram,Reddit",
+      trustedContactName: "", trustedContactPhone: "", trustedContactEmail: "",
+      createdAt: nowISO(),
     };
     db.profiles.push(p);
     db.subscriptions.push({
@@ -407,12 +446,12 @@ export const api = {
       profile: toProfile(me),
       verifications: verificationRows.map((v) => ({ id: v.id, profileId: v.profileId, ownerName: nameOf(v.profileId), status: v.status, proofType: v.proofType, proofLink: v.proofLink, photoHash: v.photoHash, videoHash: v.videoHash, reason: v.reason, createdAt: v.createdAt, updatedAt: v.updatedAt })),
       hashes: hashRows.map((h) => ({ id: h.id, label: h.label, fileName: h.fileName, fileType: h.fileType, fileSize: h.fileSize, sha256: h.sha256, status: h.status, createdAt: h.createdAt })),
-      cases: caseRows.map((c) => ({ id: c.id, profileId: c.profileId, artistId: c.artistId, ownerName: nameOf(c.profileId), url: c.url, platform: c.platform, contentType: c.contentType, description: c.description, uploaderName: c.uploaderName, uploaderProfileUrl: c.uploaderProfileUrl, status: c.status, priority: c.priority, emergency: c.emergency === 1, proofNote: c.proofNote, legalStatus: c.legalStatus, createdAt: c.createdAt, updatedAt: c.updatedAt })),
+      cases: caseRows.map((c) => ({ id: c.id, profileId: c.profileId, artistId: c.artistId, ownerName: nameOf(c.profileId), url: c.url, platform: c.platform, contentType: c.contentType, description: c.description, uploaderName: c.uploaderName, uploaderProfileUrl: c.uploaderProfileUrl, status: c.status, priority: c.priority, emergency: c.emergency === 1, proofNote: c.proofNote, legalStatus: c.legalStatus, createdAt: c.createdAt, updatedAt: c.updatedAt, submittedAt: c.submittedAt ?? "", escalationAt: c.escalationAt ?? "" })),
       evidence: evRows.map((e) => ({ id: e.id, caseId: e.caseId, url: e.url, capturedAt: e.capturedAt, screenshotName: e.screenshotName, screenshotHash: e.screenshotHash, notes: e.notes, createdAt: e.createdAt })),
       events: eventRows.map((e) => ({ id: e.id, caseId: e.caseId, label: e.label, note: e.note, createdAt: e.createdAt })),
-      alerts: alertRows.map((a) => ({ id: a.id, title: a.title, url: a.url, source: a.source, snippet: a.snippet, status: a.status, createdAt: a.createdAt })),
+      alerts: alertRows.map((a) => ({ id: a.id, title: a.title, url: a.url, source: a.source, snippet: a.snippet, status: a.status, createdAt: a.createdAt, isReupload: a.isReupload ?? false, reuploadOfCaseId: a.reuploadOfCaseId ?? null })),
       subscriptions: subRows.map((s) => ({ id: s.id, plan: s.plan, amount: s.amount, status: s.status, note: s.note, createdAt: s.createdAt })),
-      artists: artistRows.map((a) => ({ id: a.id, name: a.name, handle: a.handle, phone: a.phone, createdAt: a.createdAt })),
+      artists: artistRows.map((a) => ({ id: a.id, name: a.name, handle: a.handle, phone: a.phone, createdAt: a.createdAt, email: a.email ?? "", verificationStatus: a.verificationStatus ?? "not_verified", lastScanAt: a.lastScanAt ?? "" })),
       tickets: ticketRows.map((t) => ({ id: t.id, profileId: t.profileId, ownerName: nameOf(t.profileId), category: t.category, subject: t.subject, message: t.message, status: t.status, reply: t.reply, createdAt: t.createdAt })),
       stats: {
         members: db.profiles.length,
@@ -424,7 +463,7 @@ export const api = {
     };
   },
 
-  async updateProfile(args: { sessionToken: string; publicName: string; handle: string; country: string; keywords: string; platforms: string }) {
+  async updateProfile(args: { sessionToken: string; publicName: string; handle: string; country: string; keywords: string; platforms: string; trustedContactName?: string; trustedContactPhone?: string; trustedContactEmail?: string }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
     me.publicName = (args.publicName ?? "").trim().slice(0, 80);
@@ -432,6 +471,9 @@ export const api = {
     me.country = (args.country ?? "").trim().slice(0, 60);
     me.keywords = (args.keywords ?? "").trim().slice(0, 300);
     me.platforms = (args.platforms ?? "").trim().slice(0, 200);
+    if (args.trustedContactName !== undefined) me.trustedContactName = args.trustedContactName.trim().slice(0, 80);
+    if (args.trustedContactPhone !== undefined) me.trustedContactPhone = args.trustedContactPhone.trim().slice(0, 20);
+    if (args.trustedContactEmail !== undefined) me.trustedContactEmail = args.trustedContactEmail.trim().slice(0, 254);
     saveDB(db);
     return { ok: true };
   },
@@ -527,6 +569,11 @@ export const api = {
       if (!owned) throw new Error("That artist is not on your roster.");
     }
     const id = nextId(db, "case");
+    // Re-upload check: the same normalised link already has a case
+    // for this woman. The new case is still created — a re-upload is
+    // a fresh offence — but it is linked to the earlier case.
+    const prior = db.cases.find((c) => c.profileId === me.id && normalizeUrl(c.url) === normalizeUrl(url));
+    const reuploadOfCaseId: number | null = prior ? prior.id : null;
     db.cases.push({
       id, profileId: me.id, artistId: args.artistId, url, platform: (args.platform ?? "").trim().slice(0, 60),
       contentType: args.contentType, description: (args.description ?? "").trim().slice(0, 2000),
@@ -534,7 +581,7 @@ export const api = {
       uploaderProfileUrl: (args.uploaderProfileUrl ?? "").trim().slice(0, 2000),
       status: "opened", priority: args.emergency ? "emergency" : "high",
       emergency: args.emergency ? 1 : 0, proofNote: "", legalStatus: "none",
-      createdAt: nowISO(), updatedAt: nowISO(),
+      createdAt: nowISO(), updatedAt: nowISO(), submittedAt: "", escalationAt: "",
     });
     db.evidence.push({
       id: nextId(db, "evidence"), caseId: id, url, capturedAt: (args.capturedAt ?? "").trim().slice(0, 60),
@@ -545,6 +592,12 @@ export const api = {
       id: nextId(db, "event"), caseId: id, label: "Case opened",
       note: args.emergency ? "Emergency takedown requested" : "Report received and evidence preserved", createdAt: nowISO(),
     });
+    if (reuploadOfCaseId !== null) {
+      db.caseEvents.push({
+        id: nextId(db, "event"), caseId: id, label: "Re-upload reported — same link as case #" + reuploadOfCaseId,
+        note: "This link was already reported in an earlier case.", createdAt: nowISO(),
+      });
+    }
     if (args.emergency) {
       db.subscriptions.push({
         id: nextId(db, "sub"), profileId: me.id, plan: "emergency", amount: 1999,
@@ -552,7 +605,12 @@ export const api = {
       });
     }
     saveDB(db);
-    return { caseId: id };
+    // Emergency alert to the woman's own email — fire-and-forget,
+    // never blocks the report. sendCaseAlert never throws.
+    if (args.emergency) {
+      void api.sendCaseAlert({ sessionToken: args.sessionToken, caseId: id });
+    }
+    return { caseId: id, reuploadOfCaseId };
   },
 
   async updateCase(args: {
@@ -578,6 +636,12 @@ export const api = {
     if (args.status === "removed" && !proof) {
       throw new Error("Add proof of removal first — a link or a note showing the platform confirmed removal. A case cannot be marked Removed without proof.");
     }
+    // submittedAt is set the FIRST time a case becomes "submitted" —
+    // the moment the draft was actually sent to the platform with
+    // proof — and never overwritten after that.
+    if (args.status === "submitted" && c.status !== "submitted" && !c.submittedAt) {
+      c.submittedAt = nowISO();
+    }
     c.status = args.status;
     c.proofNote = proof.slice(0, 1000);
     c.legalStatus = args.legalStatus;
@@ -589,6 +653,56 @@ export const api = {
     });
     saveDB(db);
     return { ok: true };
+  },
+
+  // Record that an escalation was sent for a case (e.g. the
+  // escalationDraft from lib/future.ts was sent to the platform's
+  // grievance officer). This only records the fact — HerHonour does
+  // not auto-file escalations; the user or the team sends the draft.
+  async markEscalationSent(args: { sessionToken: string; caseId: number }) {
+    const db = loadDB();
+    const me = await requireProfile(db, args.sessionToken);
+    const c = db.cases.find((x) => x.id === args.caseId);
+    if (!c) throw new Error("Case not found.");
+    if (c.profileId !== me.id && me.accountType !== "admin") throw new Error("You cannot update this case.");
+    c.escalationAt = nowISO();
+    c.updatedAt = nowISO();
+    db.caseEvents.push({
+      id: nextId(db, "event"), caseId: args.caseId, label: "Escalation sent",
+      note: "Escalation sent to the platform grievance officer.", createdAt: nowISO(),
+    });
+    saveDB(db);
+    return { ok: true, escalationAt: c.escalationAt };
+  },
+
+  // Try to send a case alert email via /api/alerts/send. Never
+  // throws: if the route is not configured (or the send fails) it
+  // returns { sent: false, reason: "alert_not_configured" } so the
+  // caller can carry on honestly — nothing is claimed sent when it
+  // was not.
+  async sendCaseAlert(args: { sessionToken: string; caseId: number }) {
+    const db = loadDB();
+    let me: Profile;
+    try {
+      me = await requireProfile(db, args.sessionToken);
+    } catch {
+      return { sent: false, reason: "alert_not_configured" };
+    }
+    const c = db.cases.find((x) => x.id === args.caseId);
+    if (!c || (c.profileId !== me.id && me.accountType !== "admin")) {
+      return { sent: false, reason: "case_not_found" };
+    }
+    try {
+      const res = await fetch("/api/alerts/send", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ to: me.email, caseId: c.id, url: c.url, platform: c.platform }),
+      });
+      const data = (await res.json().catch(() => null)) as { sent?: boolean } | null;
+      if (res.ok && data?.sent === true) return { sent: true, reason: "sent" };
+      return { sent: false, reason: "alert_not_configured" };
+    } catch {
+      return { sent: false, reason: "alert_not_configured" };
+    }
   },
 
   async addEvidence(args: { sessionToken: string; caseId: number; url: string; capturedAt: string; screenshotName: string; screenshotHash: string; notes: string }) {
@@ -635,17 +749,27 @@ export const api = {
     // matching against the public web needs a real image-search API key.
     const seen = new Set(db.alerts.filter((a) => a.profileId === me.id).map((a) => a.url));
     let found = 0;
+    let reuploads = 0;
     for (const r of (data.results ?? []).slice(0, 24)) {
       if (!r.url || seen.has(r.url)) continue;
       seen.add(r.url);
+      // Re-upload check: this result's link already has a case for
+      // this woman (same link after normalising). It is still an
+      // alert — a re-upload is a fresh offence — but it is flagged
+      // and linked to the earlier case.
+      const priorCase = db.cases.find((c) => c.profileId === me.id && normalizeUrl(c.url) === normalizeUrl(r.url));
+      const isReupload = priorCase !== undefined;
+      if (isReupload) reuploads += 1;
       db.alerts.push({
-        id: nextId(db, "alert"), profileId: me.id, title: r.title || r.url, url: r.url,
+        id: nextId(db, "alert"), profileId: me.id,
+        title: isReupload ? `Re-upload: ${r.title || r.url}` : (r.title || r.url), url: r.url,
         source: r.source ?? "", snippet: (r.snippet ?? "").slice(0, 500), status: "pending", createdAt: nowISO(),
+        isReupload, reuploadOfCaseId: isReupload ? priorCase!.id : null,
       });
       found += 1;
     }
     saveDB(db);
-    return { found, weakFiltered: data.weakFiltered ?? 0, queries, sourcesReached: data.sourcesReached ?? [], sourcesFailed: data.sourcesFailed ?? [] };
+    return { found, reuploads, weakFiltered: data.weakFiltered ?? 0, queries, sourcesReached: data.sourcesReached ?? [], sourcesFailed: data.sourcesFailed ?? [] };
   },
 
   async respondAlert(args: { sessionToken: string; alertId: number; decision: "confirmed" | "dismissed" }) {
@@ -661,7 +785,7 @@ export const api = {
         id: caseId, profileId: me.id, artistId: null, url: a.url, platform: a.source || "Web",
         contentType: "other", description: `Confirmed from monitoring alert: ${a.title}`, uploaderName: "",
         uploaderProfileUrl: "", status: "opened", priority: "high", emergency: 0, proofNote: "",
-        legalStatus: "none", createdAt: nowISO(), updatedAt: nowISO(),
+        legalStatus: "none", createdAt: nowISO(), updatedAt: nowISO(), submittedAt: "", escalationAt: "",
       });
       db.evidence.push({
         id: nextId(db, "evidence"), caseId, url: a.url, capturedAt: "", screenshotName: "",
@@ -701,7 +825,7 @@ export const api = {
     return { ok: true };
   },
 
-  async addArtist(args: { sessionToken: string; name: string; handle: string; phone: string }) {
+  async addArtist(args: { sessionToken: string; name: string; handle: string; phone: string; email?: string }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
     const name = needStr(args.name, 2, 80, "Artist name");
@@ -709,10 +833,34 @@ export const api = {
     if (existing.length >= 10) throw new Error("Agency plan covers 10 artists. Remove one before adding another.");
     db.artists.push({
       id: nextId(db, "artist"), agencyProfileId: me.id, name,
-      handle: (args.handle ?? "").trim().slice(0, 80), phone: (args.phone ?? "").trim().slice(0, 20), createdAt: nowISO(),
+      handle: (args.handle ?? "").trim().slice(0, 80), phone: (args.phone ?? "").trim().slice(0, 20),
+      email: (args.email ?? "").trim().toLowerCase().slice(0, 254),
+      verificationStatus: "not_verified", lastScanAt: "", createdAt: nowISO(),
     });
     saveDB(db);
     return { ok: true };
+  },
+
+  // Verify an artist on an agency roster — AUTOMATIC, no admin
+  // approval, same honest limits as submitVerification: this checks
+  // that a photo hash, a video hash and a proof link are all present
+  // and valid, NOT liveness and NOT face matching. A real liveness /
+  // face-match check needs a face-match service, which is not
+  // connected yet. lastScanAt is unchanged — verification is not a scan.
+  async verifyArtist(args: { sessionToken: string; artistId: number; photoHash: string; videoHash: string; proofLink: string }) {
+    const db = loadDB();
+    const me = await requireProfile(db, args.sessionToken);
+    const a = db.artists.find((x) => x.id === args.artistId && x.agencyProfileId === me.id);
+    if (!a) throw new Error("That artist is not on your roster.");
+    const photoHash = (args.photoHash ?? "").trim();
+    const videoHash = (args.videoHash ?? "").trim();
+    if (photoHash.length < 32) throw new Error("Add a clear face photo — we need one clear photo of the artist's face in sunlight or good light.");
+    if (videoHash.length < 32) throw new Error("Add a short face video — we need one short video showing the artist's face clearly.");
+    const proofLink = (args.proofLink ?? "").trim().slice(0, 2000);
+    if (!proofLink) throw new Error("Add the artist's Instagram / YouTube profile link, or ID proof details, so we have proof on record for this artist.");
+    a.verificationStatus = "verified";
+    saveDB(db);
+    return { ok: true, verified: true };
   },
 
   async deleteArtist(args: { sessionToken: string; artistId: number }) {
