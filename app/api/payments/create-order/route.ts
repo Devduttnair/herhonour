@@ -4,7 +4,8 @@
 // route answers 503 "payments not connected yet" and never marks a plan
 // active. When present it creates a real Razorpay order for the exact
 // plan amount from lib/plans.ts (Shield AI 599, Armour AI 1999,
-// Shield Human 2999, Armour Human 4999, Agency AI 9999, Emergency
+// Shield Human 2999, Armour Human 4999, Agency AI 9999, Agency
+// Human 19999, Emergency
 // 1999) and returns the order id for Razorpay
 // Checkout. No razorpay npm package is used: the Orders API is called
 // over HTTPS with Basic auth, so the build cannot break when keys are

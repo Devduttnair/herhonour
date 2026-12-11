@@ -28,7 +28,7 @@ const LEGACY_PRICES: Record<string, number> = { creator: 599, star: 1999 };
 
 export type ApiResponse<T, K extends keyof T> = T[K] extends (...args: never[]) => infer R ? Awaited<R> : never;
 
-type PlanId = "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency";
+type PlanId = "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "agency_human";
 type Profile = {
   id: number; name: string; phone: string; email: string; emailVerified: boolean; pinHash: string;
   accountType: "member" | "agency" | "admin";
@@ -287,12 +287,13 @@ export const api = {
       throw new Error("This email address already has an account. Please log in.");
     }
     // Plan chosen at signup (Suraksha Basic, Shield AI, Armour AI,
-    // Shield Human, Armour Human or Agency AI). It travels with the OTP
+    // Shield Human, Armour Human, Agency AI or Agency Human). It travels
+    // with the OTP
     // request so verifyOtp creates the
     // account on that plan directly, exactly like choosing a plan from
     // Pricing. Paid plans are recorded as payment pending until
     // Razorpay is connected.
-    const plan = ["free", "shield", "armour", "shield_human", "armour_human", "agency"].includes(args.plan ?? "") ? (args.plan as string) : "free";
+    const plan = ["free", "shield", "armour", "shield_human", "armour_human", "agency", "agency_human"].includes(args.plan ?? "") ? (args.plan as string) : "free";
     const code = String(Math.floor(100000 + Math.random() * 900000));
     // The email OTP is a different code from the phone OTP, so both
     // contacts are proven separately.
@@ -355,7 +356,7 @@ export const api = {
     // approval, exactly like choosing it from Pricing. A paid plan is
     // recorded as payment pending until Razorpay is connected.
     const chosenPlan = migratePlanId((req as { plan?: string }).plan ?? "free");
-    const plan: PlanId = (["free", "shield", "armour", "shield_human", "armour_human", "agency"].includes(chosenPlan) ? chosenPlan : "free") as PlanId;
+    const plan: PlanId = (["free", "shield", "armour", "shield_human", "armour_human", "agency", "agency_human"].includes(chosenPlan) ? chosenPlan : "free") as PlanId;
     const p: Profile = {
       id: nextId(db, "profile"), name: req.name, phone: req.phone, email: req.email, emailVerified: true, pinHash: req.pinHash,
       accountType, plan,
@@ -803,7 +804,7 @@ export const api = {
     return { caseId };
   },
 
-  async choosePlan(args: { sessionToken: string; plan: "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "emergency" }) {
+  async choosePlan(args: { sessionToken: string; plan: "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "agency_human" | "emergency" }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
     if (args.plan === "free") {

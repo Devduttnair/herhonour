@@ -63,6 +63,7 @@ check("scan intervals: free 30 / shield+shield_human 7 / armour+armour_human+age
   assert.equal(scanIntervalDays("armour"), 1);
   assert.equal(scanIntervalDays("armour_human"), 1);
   assert.equal(scanIntervalDays("agency"), 1);
+  assert.equal(scanIntervalDays("agency_human"), 1);
   assert.equal(scanIntervalDays("unknown-plan"), 30);
 });
 
@@ -187,7 +188,7 @@ check("evidencePackText contains the pack hash line and honest footer", () => {
 });
 
 check("protectionScore: Human plans count as paid monitoring plans", () => {
-  for (const plan of ["shield_human", "armour_human"]) {
+  for (const plan of ["shield_human", "armour_human", "agency_human"]) {
     const r = protectionScore({ verified: false, emailVerified: false, lastScanAt: null, openCases: 0, removedCases: 0, plan });
     assert.equal(r.items.find((i) => i.label.includes("Paid plan")).done, true, plan);
   }

@@ -47,7 +47,7 @@ const PLATFORMS = ["Google", "Instagram", "X", "Telegram", "Reddit", "YouTube", 
 const MONITOR_PLATFORMS = PLATFORMS.filter((p) => p !== "Adult site");
 export const FREE_SCAN_RULE = "First scan is FREE for every woman — one full scan, one time. After that, Suraksha Basic gives 1 scan per month, with manual help. Weekly or daily scans and instant alerts need Shield AI, Armour AI, Shield Human or Armour Human. On Human plans, our team searches the full public web for you, with AI help, and works to protect your dignity — private WhatsApp groups, private Telegram groups and private accounts cannot be searched.";
 export const VERIFIED_FACE_LINE = "1 verified face photo + 1 video — your verified face on this account";
-type SignupPlan = "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency";
+type SignupPlan = "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "agency_human";
 const PLANS = [
   { id: "free", name: "Suraksha Basic", price: 0, tag: "Free for every woman", badge: "", features: ["1 verified face photo + 1 video — your verified face on this account", "1 scan per month", "Report leaked or morphed links", "Evidence preservation", "Cybercrime complaint draft"] },
   { id: "shield", name: "Shield AI", price: 599, tag: "Good AI protection", badge: "Good protection", features: ["Everything in Suraksha Basic", "1 verified face photo + 1 video — your verified face on this account", "AI scan of your name and handle, every week", "Instant alert", "5 takedowns per month"] },
@@ -55,8 +55,9 @@ const PLANS = [
   { id: "shield_human", name: "Shield Human", price: 2999, tag: "Real human team + AI help", badge: "Human + AI", features: ["Everything in Shield AI", "Our team manually searches the full public web for you every week, with AI help", "A human reviews every possible match before alerting you, so fewer false alerts", "Our team prepares and submits takedown requests for you and records proof", "Personal support from a real person"] },
   { id: "armour_human", name: "Armour Human", price: 4999, tag: "Dedicated human protection, daily", badge: "Best Protection — Human + AI", features: ["Everything in Armour AI", "Our team manually searches the full public web for you every day, with AI help", "Dedicated case manager — a real person who knows your case", "Our team submits unlimited takedowns for you, follows up after 24 hours and records proof", "Priority legal help and emergency front of queue", "Personal support from a real person"] },
   { id: "agency", name: "Agency AI", price: 9999, tag: "AI protection for 10 artists", badge: "", features: ["Everything in Armour AI, for 10 artists", "Each artist: 1 verified face photo + 1 video", "Report and track per artist", "One dashboard for the whole team", "Agency support tickets"] },
+  { id: "agency_human", name: "Agency Human", price: 19999, tag: "Best for agencies — Human + AI", badge: "Best for agencies — Human + AI", features: ["Everything in Agency AI", "Our team manually searches the full public web every day for every artist, with AI help, working to keep your artists safe and protect their dignity", "Dedicated agency case manager — a real person", "Our team reviews every match, submits unlimited takedowns for all 10 artists, follows up after 24 hours and records proof", "Priority legal help and emergency front of queue for all artists", "One dashboard for the whole team, with per-artist report and tracking"] },
 ] as const;
-const HUMAN_PLAN_NOTE = "Human plans are team-assisted: our team searches the full public web for you, with AI help, reviews matches, and submits takedowns for you, working to keep you safe and protect your dignity. On AI plans you confirm matches and submit takedowns yourself, with ready drafts. No plan can search private WhatsApp groups, private Telegram groups or private accounts.";
+const HUMAN_PLAN_NOTE = "Human plans are team-assisted: our team searches the full public web for you and your artists, with AI help, reviews matches, and submits takedowns for you, working to keep you safe and protect your dignity. On AI plans you confirm matches and submit takedowns yourself, with ready drafts. No plan can search private WhatsApp groups, private Telegram groups or private accounts.";
 
 // Optional plan helper — only shown when the user taps "Help me choose a plan".
 // It asks a few questions and SUGGESTS a plan with a reason.
@@ -64,7 +65,7 @@ const HUMAN_PLAN_NOTE = "Human plans are team-assisted: our team searches the fu
 // directly, with no questions forced and no approval needed.
 // Shield vs Armour, AI vs Human, is protection level only — NOT a photo count. One
 // verified face (1 clear photo + 1 video) is enough on every plan.
-type HelperPlan = "shield" | "armour" | "shield_human" | "armour_human" | "agency";
+type HelperPlan = "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "agency_human";
 function suggestPlan(a: { followers: string; role: string; activity: string; urgent: string; legal: string }): { plan: HelperPlan; name: string; price: string; reasons: string[] } {
   if (a.role === "agency") return { plan: "agency", name: "Agency AI", price: "₹9,999/month", reasons: ["you protect artists for an agency"] };
   const reasons: string[] = [];
@@ -131,7 +132,8 @@ function PlanHelper({ onTake, busy }: { onTake?: (plan: HelperPlan) => void; bus
               <button type="button" className={btnPrimary} disabled={busy} onClick={() => onTake(suggestion.plan)}>{`Take ${suggestion.name}`}</button>
               {suggestion.plan !== "shield" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("shield")}>Take Shield AI</button>}
               {suggestion.plan !== "armour" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("armour")}>Take Armour AI</button>}
-              {suggestion.plan !== "armour_human" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("armour_human")}>Take Armour Human</button>}
+              {suggestion.plan !== "armour_human" && suggestion.plan !== "agency" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("armour_human")}>Take Armour Human</button>}
+              {suggestion.plan === "agency" && <button type="button" className={btnGhost} disabled={busy} onClick={() => onTake("agency_human")}>Take Agency Human</button>}
             </div>
           ) : (
             <p className="mt-3 text-sm font-semibold">Sign up free first, then choose this plan directly from Pricing — no approval needed.</p>
@@ -159,7 +161,7 @@ function statusLabel(s: string) {
   return ({ opened: "Case opened", submitted: "Submitted", in_review: "In Review", removed: "Removed", rejected: "Rejected", pending: "Pending", confirmed: "Confirmed", dismissed: "Dismissed", active: "Active", revoked: "Revoked", pending_payment: "Payment pending", cancelled: "Cancelled", open: "Open", answered: "Answered", closed: "Closed", none: "Not started", requested: "Requested", filed: "Filed with police", received: "Received" } as Record<string, string>)[s] ?? s;
 }
 function planLabel(p: string) {
-  return ({ free: "Suraksha Basic", shield: "Shield AI", armour: "Armour AI", shield_human: "Shield Human", armour_human: "Armour Human", agency: "Agency AI", emergency: "Emergency" } as Record<string, string>)[p] ?? p;
+  return ({ free: "Suraksha Basic", shield: "Shield AI", armour: "Armour AI", shield_human: "Shield Human", armour_human: "Armour Human", agency: "Agency AI", agency_human: "Agency Human", emergency: "Emergency" } as Record<string, string>)[p] ?? p;
 }
 function contentTypeLabel(s: string) {
   return ({ deepfake: "Deepfake", leaked: "Real leaked", morphed: "Morphed", impersonation: "Impersonation", other: "Other misuse" } as Record<string, string>)[s] ?? s;
@@ -198,7 +200,7 @@ function ScanSchedule({ plan, profile }: { plan: string; profile: { plan: string
   const next = nextScanISO(profile, undefined);
   return (
     <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm leading-relaxed">
-      <p className="font-bold">Your plan scans {days === 1 ? "every day" : `every ${days} days`} (Suraksha Basic 30 days, Shield AI / Shield Human 7 days, Armour AI / Armour Human / Agency AI daily).</p>
+      <p className="font-bold">Your plan scans {days === 1 ? "every day" : `every ${days} days`} (Suraksha Basic 30 days, Shield AI / Shield Human 7 days, Armour AI / Armour Human / Agency AI / Agency Human daily).</p>
       <p className="mt-1 text-[var(--dim)]">Next scan: {fmtDate(next)}. Scans run on demand now. Scheduled scans start once the shared backend is live.</p>
     </div>
   );
@@ -600,7 +602,7 @@ function AppInner({ initialView }: { initialView?: View }) {
   );
   const data = state.data;
   const isAdmin = data.profile.accountType === "admin";
-  const showAgency = data.profile.plan === "agency" || data.profile.accountType === "agency" || data.artists.length > 0;
+  const showAgency = data.profile.plan === "agency" || data.profile.plan === "agency_human" || data.profile.accountType === "agency" || data.artists.length > 0;
   const nav: { id: View; label: string; short: string; icon: ReactNode }[] = [
     { id: "dashboard", label: "Dashboard", short: "Dashboard", icon: <LayoutDashboard size={20} /> },
     { id: "report", label: "Report a Leak", short: "Report", icon: <Siren size={20} /> },
@@ -716,7 +718,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
         <h2 className="font-display mt-12 text-4xl font-bold">Simple, honest pricing</h2>
         <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {PLANS.map((p) => (
-            <div key={p.id} className={`${cardCls} flex flex-col ${p.id === "armour_human" ? "outline-2 outline-[var(--gold)] shadow-lg" : p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""}`}>
+            <div key={p.id} className={`${cardCls} flex flex-col ${p.id === "agency_human" ? "outline-2 outline-[var(--gold)] shadow-lg md:col-span-2 xl:col-span-3" : p.id === "armour_human" ? "outline-2 outline-[var(--gold)] shadow-lg" : p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""}`}>
               {p.badge && <span className="mb-2 inline-block self-start rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{p.badge}</span>}
               <h3 className="text-lg font-bold">{p.name}</h3><p className="text-sm text-[var(--dim)]">{p.tag}</p>
               <p className="mt-3 text-3xl font-extrabold">₹{p.price.toLocaleString("en-IN")}<span className="text-base font-semibold text-[var(--dim)]">{p.price ? " /month" : " forever"}</span></p>
@@ -737,7 +739,7 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
             ["Does verification prove the face is live and really mine?", "No — not yet, and we will not pretend it does. Verification checks that your photo and video are real files that open as a photo and a video, and that a profile link or ID proof details were given. It does not do a liveness check and it does not match faces. A drawing or a photo of a photo can still pass. A real liveness and face-match check needs a face-match service, which is not connected yet. Until then, Verified means your photo, video and proof were checked as real files."],            ["Does the scan search by my face or my face fingerprint?", "No. Your face fingerprint (SHA-256 hash) is a fingerprint of your own file, and no search engine indexes by that hash, so it cannot be searched on the public web. The scan searches by your verified name, handle and keywords. Face matching against the public web needs a real image-search API key, which is not connected yet."],
             ["How fast must platforms remove morphed or intimate content in India?", "Under Rule 3(2)(b) of the IT Rules, 2021, when the woman depicted complains, the platform must remove or disable access within 24 hours. HerHonour's takedown draft cites this rule for you."],
             ["Can you give me the uploader's phone number or IP address?", "No one can legally hand that over directly. Police can obtain IP, phone and email from the platform through a legal request. We record the public details immediately, prepare the legal request, and track it with your cybercrime complaint."],
-            ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield AI, Armour AI, Shield Human, Armour Human and Agency AI members get monitoring and priority on paid plans. On Human plans our team searches the full public web for you, with AI help; private groups and private accounts cannot be searched."],
+            ["I am not famous. Can I still use HerHonour?", "Yes. Suraksha Basic is free for every woman, in India and worldwide. Shield AI, Armour AI, Shield Human, Armour Human, Agency AI and Agency Human members get monitoring and priority on paid plans. On Human plans our team searches the full public web for you, with AI help; private groups and private accounts cannot be searched."],
           ].map(([q, a]) => (
             <details key={q} className={`${cardCls} py-4`}><summary className="cursor-pointer font-bold">{q}</summary><p className="mt-2 leading-relaxed text-[var(--dim)]">{a}</p></details>
           ))}
@@ -755,9 +757,9 @@ function Landing({ onStart, onPricing }: { onStart: () => void; onPricing: (plan
 function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) => void; onBack: () => void; initialPlan?: SignupPlan }) {
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [name, setName] = useState(""); const [phone, setPhone] = useState(""); const [email, setEmail] = useState(""); const [pin, setPin] = useState("");
-  // Plan chosen at signup. All six plans are shown: Suraksha Basic
-  // (free), Shield AI, Armour AI, Shield Human, Armour Human and
-  // Agency AI. Agency AI is the
+  // Plan chosen at signup. All seven plans are shown: Suraksha Basic
+  // (free), Shield AI, Armour AI, Shield Human, Armour Human,
+  // Agency AI and Agency Human. The agency plans are the
   // agency account type (up to 10 artists); the rest are member
   // accounts. The chosen plan travels through the OTP flow and the
   // account is created on it directly, no approval, exactly like
@@ -767,7 +769,7 @@ function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) =
   // arrives here as initialPlan and is pre-selected.
   const [plan, setPlan] = useState<SignupPlan>(initialPlan ?? "free");
   useEffect(() => { if (initialPlan) setPlan(initialPlan); }, [initialPlan]);
-  const accountType = plan === "agency" ? "agency" as const : "member" as const;
+  const accountType = plan === "agency" || plan === "agency_human" ? "agency" as const : "member" as const;
   const [code, setCode] = useState(""); const [emailCode, setEmailCode] = useState("");
   const [sentCode, setSentCode] = useState(""); const [sentEmailCode, setSentEmailCode] = useState("");
   const [smsSent, setSmsSent] = useState(false); const [emailSent, setEmailSent] = useState(false); const [error, setError] = useState("");
@@ -817,6 +819,7 @@ function AuthScreen({ onAuth, onBack, initialPlan }: { onAuth: (token: string) =
                 ["shield_human", "Shield Human", "Rs 2,999/month", "Real human team + AI help. Our team searches the full public web for you every week, reviews matches and submits takedowns for you."],
                 ["armour_human", "Armour Human", "Rs 4,999/month", "Dedicated human protection, daily. Our team searches the full public web for you every day, with AI help, and submits unlimited takedowns for you."],
                 ["agency", "Agency AI", "Rs 9,999/month", "AI protection for 10 artists, one dashboard."],
+                ["agency_human", "Agency Human", "Rs 19,999/month", "Best for agencies — Human + AI. Our team searches the full public web every day for all 10 artists, with AI help, and submits unlimited takedowns for you."],
               ] as const).map(([id, planName, price, desc]) => (
                 <button key={id} type="button" role="radio" aria-checked={plan === id} onClick={() => setPlan(id)} className={`flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-left ${plan === id ? "border-[var(--accent)] bg-[var(--surface2)]" : "border-[var(--border)] bg-[var(--surface)]"}`}>
                   <span><span className="block font-bold">{planName}</span><span className="block text-sm text-[var(--dim)]">{desc}</span></span>
@@ -1447,7 +1450,7 @@ function Pricing({ data, refresh, say }: { data: State; refresh: () => void; say
         {PLANS.map((p) => {
           const isCurrent = data.profile.plan === p.id;
           return (
-          <section key={p.id} className={`${cardCls} flex flex-col ${p.id === "armour_human" ? "outline-2 outline-[var(--gold)] shadow-lg" : p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""} ${isCurrent ? "outline-2 outline-[var(--gold)]" : ""}`}>
+          <section key={p.id} className={`${cardCls} flex flex-col ${p.id === "agency_human" ? "outline-2 outline-[var(--gold)] shadow-lg md:col-span-2 xl:col-span-3" : p.id === "armour_human" ? "outline-2 outline-[var(--gold)] shadow-lg" : p.id === "armour" ? "outline-2 outline-[var(--gold)]" : ""} ${isCurrent ? "outline-2 outline-[var(--gold)]" : ""}`}>
             {p.badge && <span className="mb-2 inline-block self-start rounded-full bg-[var(--accent)] px-3 py-1 text-xs font-bold text-[var(--on-accent)]">{p.badge}</span>}
             <h2 className="text-lg font-bold">{p.name}</h2><p className="text-sm text-[var(--dim)]">{p.tag}</p>
             <p className="mt-3 text-3xl font-extrabold">₹{p.price.toLocaleString("en-IN")}<span className="text-base font-semibold text-[var(--dim)]">{p.price ? " /month" : " forever"}</span></p>
@@ -1517,7 +1520,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
           <p className="mt-1 text-sm text-[var(--dim)]">Reply to members from Help &amp; Legal. Tickets are saved in each member's own browser for now, so the team inbox is filled once shared accounts go live.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button type="button" className={btnPrimary} onClick={() => go("help")}>Open tickets</button>
-            {data.profile.plan === "agency" && <button type="button" className={btnGhost} onClick={() => go("agency")}><Users size={18} /> Your Agency roster</button>}
+            {(data.profile.plan === "agency" || data.profile.plan === "agency_human") && <button type="button" className={btnGhost} onClick={() => go("agency")}><Users size={18} /> Your Agency roster</button>}
           </div>
         </section>
       </div>
@@ -1525,7 +1528,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
   }
   return (
     <div className="space-y-5">
-      <div><h1 className="font-display text-4xl font-bold">Agency dashboard</h1><p className="mt-1 text-[var(--dim)]">{`Protect up to 10 artists under one Agency AI plan (₹9,999/month). You are using ${data.artists.length} of 10 seats.`}</p></div>
+      <div><h1 className="font-display text-4xl font-bold">Agency dashboard</h1><p className="mt-1 text-[var(--dim)]">{data.profile.plan === "agency_human" ? `Protect up to 10 artists under one Agency Human plan (₹19,999/month). Our team searches the full public web every day for every artist, with AI help. You are using ${data.artists.length} of 10 seats.` : data.profile.plan === "agency" ? `Protect up to 10 artists under one Agency AI plan (₹9,999/month). You are using ${data.artists.length} of 10 seats.` : `Protect up to 10 artists with Agency AI (₹9,999/month) or Agency Human (₹19,999/month). You are using ${data.artists.length} of 10 seats.`}</p></div>
       <section className={cardCls}>
         <h2 className="text-xl font-bold">Add an artist</h2>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -1535,7 +1538,7 @@ function Team({ data, refresh, say, go, mode }: { data: State; refresh: () => vo
           <div><label className={labelCls} htmlFor="art-email">Email</label><input id="art-email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" type="email" placeholder="artist@example.com" /></div>
         </div>
         <button type="button" className={`${btnPrimary} mt-4`} disabled={!name.trim() || add.isPending} onClick={() => add.mutate()}><Users size={18} /> Add artist</button>
-        {data.profile.plan !== "agency" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: choose the Agency AI plan in Pricing to cover the full roster.</p>}
+        {data.profile.plan !== "agency" && data.profile.plan !== "agency_human" && <p className="mt-3 text-sm font-semibold text-[var(--dim)]">Tip: choose Agency AI or Agency Human in Pricing to cover the full roster.</p>}
       </section>
       <section className="space-y-3">
         <h2 className="font-display text-3xl font-bold">Your roster</h2>

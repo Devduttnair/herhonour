@@ -53,9 +53,10 @@ No keys are in this repo and none should ever be committed.
   a non-empty proofNote is supplied when the status is "removed",
   and the Cases UI requires the "Proof of removal - link or note,
   required" field. No case is ever auto-marked Removed.
-- **Signup plans**: all six plans are shown at signup (Suraksha
+- **Signup plans**: all seven plans are shown at signup (Suraksha
   Basic free, Shield AI Rs 599, Armour AI Rs 1,999, Shield Human
-  Rs 2,999, Armour Human Rs 4,999, Agency AI Rs 9,999). The chosen plan travels through the OTP flow and the
+  Rs 2,999, Armour Human Rs 4,999, Agency AI Rs 9,999, Agency
+  Human Rs 19,999). The chosen plan travels through the OTP flow and the
   account is created on it directly, no approval, exactly like
   choosing from Pricing. Paid plans are recorded as payment pending.
 - **Payments code (ready, env-gated)**: `app/api/payments/`
