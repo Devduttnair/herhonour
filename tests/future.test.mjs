@@ -56,10 +56,12 @@ check("hoursLeft: positive before the deadline, negative after it", () => {
 });
 
 // --- scan intervals --------------------------------------------------------
-check("scan intervals: free 30 / shield 7 / armour 1 / agency 1", () => {
+check("scan intervals: free 30 / shield+shield_human 7 / armour+armour_human+agency 1", () => {
   assert.equal(scanIntervalDays("free"), 30);
   assert.equal(scanIntervalDays("shield"), 7);
+  assert.equal(scanIntervalDays("shield_human"), 7);
   assert.equal(scanIntervalDays("armour"), 1);
+  assert.equal(scanIntervalDays("armour_human"), 1);
   assert.equal(scanIntervalDays("agency"), 1);
   assert.equal(scanIntervalDays("unknown-plan"), 30);
 });
@@ -182,6 +184,13 @@ check("evidencePackText contains the pack hash line and honest footer", () => {
     pack.includes("not a court order and not proof of removal"),
     "missing honest footer",
   );
+});
+
+check("protectionScore: Human plans count as paid monitoring plans", () => {
+  for (const plan of ["shield_human", "armour_human"]) {
+    const r = protectionScore({ verified: false, emailVerified: false, lastScanAt: null, openCases: 0, removedCases: 0, plan });
+    assert.equal(r.items.find((i) => i.label.includes("Paid plan")).done, true, plan);
+  }
 });
 
 console.log(`\n${passed} checks passed.`);

@@ -6,20 +6,24 @@ export const PLAN_AMOUNTS = {
   free: 0,
   shield: 599,
   armour: 1999,
+  shield_human: 2999,
+  armour_human: 4999,
   agency: 9999,
   emergency: 1999,
 } as const;
 
-export type PaidPlanId = "shield" | "armour" | "agency" | "emergency";
+export type PaidPlanId = "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "emergency";
 
 export const PLAN_LABELS: Record<string, string> = {
   free: "Suraksha Basic",
-  shield: "Shield",
-  armour: "Armour",
-  agency: "Agency Armour",
+  shield: "Shield AI",
+  armour: "Armour AI",
+  shield_human: "Shield Human",
+  armour_human: "Armour Human",
+  agency: "Agency AI",
   emergency: "Emergency takedown",
 };
 
 export function isPaidPlan(plan: string): plan is PaidPlanId {
-  return plan === "shield" || plan === "armour" || plan === "agency" || plan === "emergency";
+  return plan === "shield" || plan === "armour" || plan === "shield_human" || plan === "armour_human" || plan === "agency" || plan === "emergency";
 }

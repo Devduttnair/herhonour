@@ -3,8 +3,9 @@
 // Env-gated: when RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are absent this
 // route answers 503 "payments not connected yet" and never marks a plan
 // active. When present it creates a real Razorpay order for the exact
-// plan amount from lib/plans.ts (Shield 599, Armour 1999, Agency
-// Armour 9999, Emergency 1999) and returns the order id for Razorpay
+// plan amount from lib/plans.ts (Shield AI 599, Armour AI 1999,
+// Shield Human 2999, Armour Human 4999, Agency AI 9999, Emergency
+// 1999) and returns the order id for Razorpay
 // Checkout. No razorpay npm package is used: the Orders API is called
 // over HTTPS with Basic auth, so the build cannot break when keys are
 // absent. The secret is never returned to the browser.

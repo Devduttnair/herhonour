@@ -22,13 +22,13 @@ const DB_KEY = "herhonour-db-v2";
 // the Razorpay server routes). Never change prices without Devdutt.
 const PLANS: Record<string, number> = PLAN_AMOUNTS;
 // Migration only: old plan ids from before the 2026-12-09 pricing change.
-// Creator -> Shield, Star -> Armour. Old ids must never be shown to users again.
+// Creator -> Shield AI, Star -> Armour AI. Old ids must never be shown to users again.
 const LEGACY_PLANS: Record<string, string> = { creator: "shield", star: "armour" };
 const LEGACY_PRICES: Record<string, number> = { creator: 599, star: 1999 };
 
 export type ApiResponse<T, K extends keyof T> = T[K] extends (...args: never[]) => infer R ? Awaited<R> : never;
 
-type PlanId = "free" | "shield" | "armour" | "agency";
+type PlanId = "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency";
 type Profile = {
   id: number; name: string; phone: string; email: string; emailVerified: boolean; pinHash: string;
   accountType: "member" | "agency" | "admin";
@@ -95,8 +95,11 @@ function loadDB(): DB {
     if (raw) {
       const parsed = JSON.parse(raw) as DB;
       if (parsed && Array.isArray(parsed.profiles)) {
-        // Pricing change 2026-12-09: Creator -> Shield, Star -> Armour,
-        // Agency -> Agency Armour (price 4999 -> 9999). Migrate stored data.
+        // Pricing change 2026-12-09: Creator -> Shield AI, Star -> Armour AI,
+        // Agency -> Agency AI (price 4999 -> 9999). Migrate stored data.
+        // 2026-12-11: Shield/Armour/Agency display names gained "AI" and
+        // Shield Human / Armour Human were added. Stored ids are unchanged,
+        // so existing shield/armour/agency accounts keep working as-is.
         let changed = false;
         for (const prof of parsed.profiles as unknown as Record<string, unknown>[]) {
           if (typeof prof.plan === "string" && LEGACY_PLANS[prof.plan]) { prof.plan = LEGACY_PLANS[prof.plan]; changed = true; }
@@ -283,12 +286,13 @@ export const api = {
     if (db.profiles.some((p) => (p.email ?? "").toLowerCase() === email)) {
       throw new Error("This email address already has an account. Please log in.");
     }
-    // Plan chosen at signup (Suraksha Basic, Shield, Armour or Agency
-    // Armour). It travels with the OTP request so verifyOtp creates the
+    // Plan chosen at signup (Suraksha Basic, Shield AI, Armour AI,
+    // Shield Human, Armour Human or Agency AI). It travels with the OTP
+    // request so verifyOtp creates the
     // account on that plan directly, exactly like choosing a plan from
     // Pricing. Paid plans are recorded as payment pending until
     // Razorpay is connected.
-    const plan = ["free", "shield", "armour", "agency"].includes(args.plan ?? "") ? (args.plan as string) : "free";
+    const plan = ["free", "shield", "armour", "shield_human", "armour_human", "agency"].includes(args.plan ?? "") ? (args.plan as string) : "free";
     const code = String(Math.floor(100000 + Math.random() * 900000));
     // The email OTP is a different code from the phone OTP, so both
     // contacts are proven separately.
@@ -346,12 +350,12 @@ export const api = {
     const isFirst = db.profiles.length === 0;
     const accountType = isFirst ? "admin" as const : req.accountType;
     // Plan chosen at signup travels with the OTP request. Everyone
-    // starts on Suraksha Basic unless they chose Shield, Armour or
-    // Agency Armour at signup: the chosen plan is set directly, no
+    // starts on Suraksha Basic unless they chose a paid plan at
+    // signup: the chosen plan is set directly, no
     // approval, exactly like choosing it from Pricing. A paid plan is
     // recorded as payment pending until Razorpay is connected.
     const chosenPlan = migratePlanId((req as { plan?: string }).plan ?? "free");
-    const plan: PlanId = (["free", "shield", "armour", "agency"].includes(chosenPlan) ? chosenPlan : "free") as PlanId;
+    const plan: PlanId = (["free", "shield", "armour", "shield_human", "armour_human", "agency"].includes(chosenPlan) ? chosenPlan : "free") as PlanId;
     const p: Profile = {
       id: nextId(db, "profile"), name: req.name, phone: req.phone, email: req.email, emailVerified: true, pinHash: req.pinHash,
       accountType, plan,
@@ -799,7 +803,7 @@ export const api = {
     return { caseId };
   },
 
-  async choosePlan(args: { sessionToken: string; plan: "free" | "shield" | "armour" | "agency" | "emergency" }) {
+  async choosePlan(args: { sessionToken: string; plan: "free" | "shield" | "armour" | "shield_human" | "armour_human" | "agency" | "emergency" }) {
     const db = loadDB();
     const me = await requireProfile(db, args.sessionToken);
     if (args.plan === "free") {

@@ -3,8 +3,9 @@
 // Env-gated: when RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are absent
 // this route answers 503 "payments not connected yet" and never marks
 // a plan active. When present it creates a real Razorpay plan for the
-// exact monthly amount from lib/plans.ts (Shield 599, Armour 1999,
-// Agency Armour 9999) and then a subscription against it, and returns
+// exact monthly amount from lib/plans.ts (Shield AI 599, Armour AI
+// 1999, Shield Human 2999, Armour Human 4999, Agency AI 9999) and
+// then a subscription against it, and returns
 // the subscription's checkout URL (short_url) for Razorpay Checkout
 // with UPI Autopay. Emergency takedowns are one-time, not monthly, so
 // they are rejected here; use /api/payments/create-order for those.
@@ -22,7 +23,7 @@
 // confirms it manually (see TODO-PAYMENTS-BACKEND.md).
 import { PLAN_AMOUNTS, PLAN_LABELS } from "../../../../lib/plans";
 
-const MONTHLY_PLANS = ["shield", "armour", "agency"] as const;
+const MONTHLY_PLANS = ["shield", "armour", "shield_human", "armour_human", "agency"] as const;
 
 function razorpayAuth(keyId: string, keySecret: string): string {
   return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Plan is not valid." }, { status: 400 });
   }
   if (!(MONTHLY_PLANS as readonly string[]).includes(plan)) {
-    return Response.json({ error: "Only Shield, Armour and Agency Armour are monthly plans. Emergency takedown is a one-time payment." }, { status: 400 });
+    return Response.json({ error: "Only Shield AI, Armour AI, Shield Human, Armour Human and Agency AI are monthly plans. Emergency takedown is a one-time payment." }, { status: 400 });
   }
   const amountPaise = PLAN_AMOUNTS[plan as keyof typeof PLAN_AMOUNTS] * 100;
   try {

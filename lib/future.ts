@@ -9,8 +9,10 @@
 export function scanIntervalDays(plan: string): number {
   switch ((plan ?? "").trim().toLowerCase()) {
     case "shield":
+    case "shield_human":
       return 7;
     case "armour":
+    case "armour_human":
     case "agency":
       return 1;
     case "free":
@@ -180,7 +182,7 @@ export function protectionScore(input: ProtectionScoreInput): {
     { label: "At least one removal with proof", done: input.removedCases > 0, points: 10 },
     {
       label: "Paid plan with monitoring",
-      done: plan === "shield" || plan === "armour" || plan === "agency",
+      done: plan === "shield" || plan === "armour" || plan === "shield_human" || plan === "armour_human" || plan === "agency",
       points: 10,
     },
   ];

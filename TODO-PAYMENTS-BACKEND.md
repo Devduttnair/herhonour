@@ -53,9 +53,9 @@ No keys are in this repo and none should ever be committed.
   a non-empty proofNote is supplied when the status is "removed",
   and the Cases UI requires the "Proof of removal - link or note,
   required" field. No case is ever auto-marked Removed.
-- **Signup plans**: all four plans are shown at signup (Suraksha
-  Basic free, Shield Rs 599, Armour Rs 1,999, Agency Armour Rs
-  9,999). The chosen plan travels through the OTP flow and the
+- **Signup plans**: all six plans are shown at signup (Suraksha
+  Basic free, Shield AI Rs 599, Armour AI Rs 1,999, Shield Human
+  Rs 2,999, Armour Human Rs 4,999, Agency AI Rs 9,999). The chosen plan travels through the OTP flow and the
   account is created on it directly, no approval, exactly like
   choosing from Pricing. Paid plans are recorded as payment pending.
 - **Payments code (ready, env-gated)**: `app/api/payments/`
@@ -104,7 +104,7 @@ No keys are in this repo and none should ever be committed.
    Checkout instead of recording "Payment pending", and on return call
    the verify route. Until then, the honest "no online payment yet"
    wording must stay. For monthly UPI Autopay, use the
-   create-subscription route (Shield/Armour/Agency Armour only;
+   create-subscription route (monthly AI/Human/Agency AI plans only;
    Emergency is one-time). The verify route proves the payment, but
    the plan is only marked active once the shared database (item 2)
    is live; until then the team confirms payment manually.
